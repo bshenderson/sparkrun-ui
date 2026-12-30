@@ -1,34 +1,58 @@
 import Link from "next/link";
 import Image from "next/image";
 
-const REPO_URL = "https://github.com/mcampa/sparkrun-ui";
-const SPARKRUN_URL = "https://github.com/mcampa/sparkrun";
+// This is the bshenderson fork of mcampa/sparkrun-ui, customized for the
+// homelab (read-only SparkRun control + admin-only Sparky panel). The footer
+// points at the fork and shows the running commit baked into the image.
+const FORK_REPO_URL = "https://github.com/bshenderson/sparkrun-ui";
+const SPARKRUN_UPSTREAM_URL = "https://github.com/mcampa/sparkrun";
+
+// Baked into the image via Dockerfile ARG/ENV GIT_COMMIT (the checkout HEAD at
+// build time). Falls back to "dev" for local dev / npx runs without it.
+function runningCommit(): string {
+  return process.env.GIT_COMMIT || "dev";
+}
 
 export function Footer() {
+  const commit = runningCommit();
+  const linkClass =
+    "underline decoration-zinc-400 decoration-dotted underline-offset-2 hover:text-sky-600 dark:hover:text-sky-400";
   return (
     <footer className="mt-12 border-t border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-6 py-6 text-sm sm:flex-row">
         <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400">
           <Image src="/sparkrun/logo.svg" alt="" width={16} height={16} />
           <span>
-            <span className="font-medium text-zinc-700 dark:text-zinc-300">sparkrun-ui</span> · web
-            UI for{" "}
+            bshenderson fork of{" "}
+            <span className="font-medium text-zinc-700 dark:text-zinc-300">
+              sparkrun-ui
+            </span>{" "}
+            — custom Web UI for{" "}
             <Link
-              href={SPARKRUN_URL}
+              href={SPARKRUN_UPSTREAM_URL}
               target="_blank"
               rel="noreferrer"
-              className="underline decoration-zinc-400 decoration-dotted underline-offset-2 hover:text-sky-600 dark:hover:text-sky-400"
+              className={linkClass}
             >
               sparkrun
+            </Link>{" "}
+            for Homelab —{" "}
+            <Link
+              href={`${FORK_REPO_URL}/commit/${commit}`}
+              target="_blank"
+              rel="noreferrer"
+              className={`font-mono ${linkClass}`}
+            >
+              {commit}
             </Link>
           </span>
         </div>
         <Link
-          href={REPO_URL}
+          href={FORK_REPO_URL}
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-2 rounded-md px-2 py-1 text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          aria-label="View source on GitHub"
+          aria-label="View the bshenderson fork of sparkrun-ui on GitHub"
         >
           <GithubMark />
           <span>GitHub</span>

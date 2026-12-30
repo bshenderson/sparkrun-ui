@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
+# The running commit, baked into the image so the footer can show it. Pass at
+# build time with --build-arg GIT_COMMIT=$(git rev-parse --short HEAD).
+ARG GIT_COMMIT=unknown
+
 # -----------------------------------------------------------------------------
 # Builder: install JS deps + compile Next.js to a standalone server bundle.
 # -----------------------------------------------------------------------------
@@ -13,7 +17,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc* ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    GIT_COMMIT=${GIT_COMMIT} \
+    NEXT_PUBLIC_GIT_COMMIT=${GIT_COMMIT}
 RUN pnpm build
 
 # -----------------------------------------------------------------------------
@@ -75,7 +81,8 @@ ENV HOME=/home/app \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=5678 \
     HOSTNAME=0.0.0.0 \
-    SPARKRUN_BIN=sparkrun
+    SPARKRUN_BIN=sparkrun \
+    GIT_COMMIT=${GIT_COMMIT}
 
 # Standalone Next.js server bundle + static + public.
 COPY --chown=app:app --from=builder /app/.next/standalone ./
