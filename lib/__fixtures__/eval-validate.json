@@ -1,0 +1,34 @@
+{
+  "recipe": "eval_draft_fixture",
+  "valid": false,
+  "failed": true,
+  "fail_on": "error",
+  "errors": 1,
+  "warnings": 1,
+  "suggestions": 1,
+  "issues": [
+    {
+      "severity": "error",
+      "code": "recipe-field",
+      "message": "Recipe missing 'model' field",
+      "summary": "Recipe missing 'model' field",
+      "fix": "",
+      "deprecation": false
+    },
+    {
+      "severity": "warning",
+      "code": "deprecated-recipe-format",
+      "message": "recipe_version: '1' is the legacy eugr format. sparkrun migrates it on load and the migration is inference.",
+      "summary": "Convert to the v2 format, declaring `runtime:` and `builder:` explicitly.",
+      "fix": "Convert to the v2 format (see RECIPES.md), declaring `runtime:` and `builder:` explicitly.",
+      "deprecation": true
+    },
+    {
+      "severity": "suggestion",
+      "code": "restated-model-arg",
+      "message": "The model is restated as a serve flag where the config chain can see it.",
+      "summary": "Drop the restated model argument from the serve command.",
+      "fix": "Remove the duplicate model argument from the command block."
+    }
+  ]
+}

@@ -1,9 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Play, Power, RefreshCw, Square } from "lucide-react";
+import { ArrowUpCircle, Pencil, Play, Power, RefreshCw, Square, Trash2 } from "lucide-react";
 import { Card, CardBody } from "@/app/components/ui/Card";
 import { Badge } from "@/app/components/ui/Badge";
+import { AlertDialog } from "@/app/components/ui/Dialog";
+import { requireEvalApi, evalSurfaceGroupLabel } from "@/app/components/recipes/evalApi";
+import { EvaluateDialog } from "@/app/components/recipes/EvaluateDialog";
+import type { EvalEntry } from "@/lib/schemas";
 
 type Capacity = {
   mode?: string;
@@ -75,6 +79,24 @@ export default function ControlPage() {
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Eval lane (local collection): rows grouped between Validated recipes and
+  // Recent jobs. `evaluated` rows stay here until a successful start +
+  // Promote moves them into the static validated groups above.
+  const [evalEntries, setEvalEntries] = useState<EvalEntry[] | null>(null);
+  const [evalError, setEvalError] = useState<string | null>(null);
+  const [evalPending, setEvalPending] = useState<string | null>(null);
+  const [promoteTarget, setPromoteTarget] = useState<EvalEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EvalEntry | null>(null);
+  const [editTarget, setEditTarget] = useState<EvalEntry | null>(null);
+
+  const loadEvalEntries = useCallback(async () => {
+    try {
+      setEvalEntries(await requireEvalApi().list());
+      setEvalError(null);
+    } catch (error) {
+      setEvalError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -98,6 +120,41 @@ export default function ControlPage() {
     const timer = setInterval(() => void refresh(), 8000);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    void loadEvalEntries();
+    const timer = setInterval(() => void loadEvalEntries(), 8000);
+    return () => clearInterval(timer);
+  }, [loadEvalEntries]);
+
+  const toError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+  const confirmPromote = async (name: string) => {
+    setEvalPending(`promote:${name}`);
+    try {
+      await requireEvalApi().promote({ name });
+      setNotice(`Promoted ${name} — it now appears in the validated group above.`);
+      await loadEvalEntries();
+      await refresh();
+    } catch (error) {
+      setNotice(`Promote failed: ${toError(error)}`);
+    } finally {
+      setEvalPending(null);
+    }
+  };
+
+  const confirmDelete = async (name: string) => {
+    setEvalPending(`remove:${name}`);
+    try {
+      await requireEvalApi().remove({ name });
+      setNotice(`Deleted ${name} from the local eval collection.`);
+      await loadEvalEntries();
+    } catch (error) {
+      setNotice(`Delete failed: ${toError(error)}`);
+    } finally {
+      setEvalPending(null);
+    }
+  };
 
   const runAction = async (action: "start" | "stop", recipe: string) => {
     setPending(`${action}:${recipe}`);
@@ -247,6 +304,145 @@ export default function ControlPage() {
         </div>
       </div>
 
+      {/* Evaluation lane — local collection recipes, evaluated until promoted. */}
+      <div className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Evaluation recipes</h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            Local eval collection. <span className="font-mono">evaluated</span> rows live here; after a
+            successful Start, Promote moves the recipe into the matching TP / host group above.
+          </p>
+        </div>
+        {evalError && (
+          <Card className="border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40">
+            <CardBody className="text-sm text-red-900 dark:text-red-200">
+              <span className="font-mono text-xs">{evalError}</span>
+            </CardBody>
+          </Card>
+        )}
+        {evalEntries === null && !evalError && (
+          <Card>
+            <CardBody className="p-4 text-sm text-zinc-500">Loading eval collection…</CardBody>
+          </Card>
+        )}
+        {evalEntries !== null && !evalError && evalEntries.length === 0 && (
+          <Card>
+            <CardBody className="text-sm text-zinc-500">
+              No eval recipes yet. On the{" "}
+              <a href="/recipes" className="text-sky-600 underline hover:text-sky-500 dark:text-sky-400">
+                Recipes
+              </a>{" "}
+              page, pick <span className="font-medium text-zinc-700 dark:text-zinc-300">Evaluate</span> on a
+              model that is not installed yet.
+            </CardBody>
+          </Card>
+        )}
+        {evalEntries !== null &&
+          !evalError &&
+          (() => {
+            const evaluated = evalEntries.filter((entry) => entry.flow === "evaluated");
+            if (evaluated.length === 0) {
+              return (
+                <Card>
+                  <CardBody className="text-sm text-zinc-500">
+                    All recipes in the local collection are validated (shown in the groups above).
+                  </CardBody>
+                </Card>
+              );
+            }
+            const groups = new Map<string, EvalEntry[]>();
+            for (const entry of evaluated) {
+              const label = evalSurfaceGroupLabel(entry.surface);
+              const list = groups.get(label) ?? [];
+              list.push(entry);
+              groups.set(label, list);
+            }
+            return (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+                {[...groups.entries()].map(([label, entries]) => (
+                  <section
+                    key={label}
+                    className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/40"
+                  >
+                    <h3 className="font-mono text-xs font-semibold tracking-wide text-zinc-700 dark:text-zinc-300">
+                      {label}
+                    </h3>
+                    <div className="flex flex-col gap-2">
+                      {entries.map((entry) => (
+                        <div
+                          key={entry.name}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950/60"
+                        >
+                          <div className="flex min-w-0 flex-col gap-1">
+                            <span className="break-all font-mono text-xs" title={entry.name}>
+                              {entry.name}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge tone={entry.surface === "tp2" ? "sky" : "purple"}>
+                                {entry.surface === "tp2" ? "TP2" : entry.surface === "tp1" ? "TP1" : "unknown surface"}
+                              </Badge>
+                              <Badge tone={entry.last_run_success ? "green" : "amber"}>
+                                {entry.last_run_success ? "last run ok" : "no successful run yet"}
+                              </Badge>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void runAction("start", entry.name)}
+                              disabled={pending !== null || running !== null}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+                            >
+                              <Play size={13} /> Start
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void runAction("stop", entry.name)}
+                              disabled={pending !== null || running !== null}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                            >
+                              <Square size={12} /> Stop
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditTarget(entry)}
+                              disabled={evalPending !== null}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                            >
+                              <Pencil size={12} /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPromoteTarget(entry)}
+                              disabled={!entry.last_run_success || evalPending !== null}
+                              title={
+                                entry.last_run_success
+                                  ? "Move into the validated groups above"
+                                  : "Requires a successful start first"
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-md border border-sky-300 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-40 dark:border-sky-900 dark:text-sky-300 dark:hover:bg-sky-950/40"
+                            >
+                              <ArrowUpCircle size={13} /> Promote
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(entry)}
+                              disabled={evalPending !== null}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            );
+          })()}
+      </div>
+
       <div className="flex flex-col gap-3">
         <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Recent jobs</h2>
         {!data?.jobs?.length ? (
@@ -277,6 +473,40 @@ export default function ControlPage() {
           ))
         )}
       </div>
+
+      {editTarget && (
+        <EvaluateDialog
+          recipeName={editTarget.name}
+          editMode
+          onOpenChange={(o) => !o && setEditTarget(null)}
+          onSaved={() => { void loadEvalEntries(); }}
+        />
+      )}
+
+      {promoteTarget && (
+        <AlertDialog
+          open
+          onOpenChange={(o) => !o && setPromoteTarget(null)}
+          title={`Promote ${promoteTarget.name}?`}
+          description="Moves this recipe from the local eval collection into the validated groups above. It requires a successful start first."
+          confirmLabel="Proceed"
+          cancelLabel="Cancel"
+          onConfirm={async () => { await confirmPromote(promoteTarget.name); setPromoteTarget(null); }}
+        />
+      )}
+
+      {deleteTarget && (
+        <AlertDialog
+          open
+          onOpenChange={(o) => !o && setDeleteTarget(null)}
+          title={`Delete ${deleteTarget.name}?`}
+          description="Removes this recipe from the local eval collection. This cannot be undone."
+          confirmLabel="Delete"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={async () => { await confirmDelete(deleteTarget.name); setDeleteTarget(null); }}
+        />
+      )}
     </div>
   );
 }

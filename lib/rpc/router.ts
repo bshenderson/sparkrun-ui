@@ -8,6 +8,7 @@ import * as logs from "./procedures/logs";
 import * as monitor from "./procedures/monitor";
 import * as chat from "./procedures/chat";
 import * as update from "./procedures/update";
+import * as evalProc from "./procedures/eval";
 
 export const router = {
   status: {
@@ -25,6 +26,16 @@ export const router = {
     info: recipes.info,
     validate: recipes.validate,
     dryRun: recipes.dryRun,
+  },
+  eval: {
+    candidates: evalProc.candidates,
+    template: evalProc.template,
+    validate: evalProc.validate,
+    save: evalProc.save,
+    list: evalProc.list,
+    read: evalProc.read,
+    promote: evalProc.promote,
+    remove: evalProc.remove,
   },
   clusters: {
     list: clusters.list,

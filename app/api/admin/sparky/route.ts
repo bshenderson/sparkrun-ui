@@ -9,6 +9,12 @@ import {
   isAdminGroups,
   planSparkyCommand,
 } from "@/lib/sparky-control.mjs";
+import {
+  listEntries,
+  markEvalRun,
+  resolveCollectionRoot,
+  type EvalRecipeEntry,
+} from "@/lib/eval-collection";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +34,8 @@ type Job = {
 type JobStore = Map<string, Job>;
 const globalJobs = globalThis as typeof globalThis & { __sparkyControlJobs?: JobStore };
 const jobs = globalJobs.__sparkyControlJobs ?? (globalJobs.__sparkyControlJobs = new Map<string, Job>());
+
+type Group = { label: string; recipes: string[] };
 
 function trimOutput(value: string): string {
   return value.length > 20000 ? value.slice(-20000) : value;
@@ -94,14 +102,62 @@ function recentJobs() {
   return [...jobs.values()].slice(-12).reverse();
 }
 
+/** Read the local eval collection (SPARKRUN_REGISTRY_PATH or default). */
+async function loadEvalEntries(): Promise<EvalRecipeEntry[]> {
+  const root = resolveCollectionRoot();
+  if (!root) return [];
+  try {
+    return await listEntries(root);
+  } catch {
+    return [];
+  }
+}
+
+/** Pick the TP/host group label an eval entry belongs to (mirrors
+ * app/components/recipes/evalApi.ts so promoted recipes land in the
+ * matching validated sub-panel). TP1 entries pin to the jabber2 default. */
+function evalGroupLabel(entry: EvalRecipeEntry): string {
+  return entry.surface === "tp2" ? "Jabber1+Jabber2 - TP2" : "Jabber2 - TP1";
+}
+
+/** Merge validated eval entry names into the frozen validated groups and
+ * build the combined allowlist (static + evaluated + validated eval names). */
+function mergeEvalGroups(entries: EvalRecipeEntry[]): {
+  groups: Group[];
+  names: string[];
+} {
+  const staticNames = new Set<string>(ALLOWED_RECIPES);
+  const groups: Group[] = VALIDATED_RECIPE_GROUPS.map((group) => ({
+    label: group.label,
+    recipes: [...group.recipes],
+  }));
+  const names: string[] = [];
+  for (const entry of entries) {
+    const name = entry.name;
+    if (!name || staticNames.has(name) || names.includes(name)) continue;
+    names.push(name);
+    if (entry.flow === "validated") {
+      const label = evalGroupLabel(entry);
+      const group = groups.find((candidate) => candidate.label === label);
+      if (group) {
+        if (!group.recipes.includes(name)) group.recipes.push(name);
+      } else {
+        groups.push({ label, recipes: [name] });
+      }
+    }
+  }
+  return { groups, names };
+}
+
 export async function GET(request: Request) {
   const denied = adminDenied(request.headers.get("x-authentik-groups"));
   if (denied) return denied;
   const status = await readStatus();
+  const { groups, names } = mergeEvalGroups(await loadEvalEntries());
   return NextResponse.json({
     ...status,
-    allowed_recipes: ALLOWED_RECIPES,
-    recipe_groups: VALIDATED_RECIPE_GROUPS,
+    allowed_recipes: [...ALLOWED_RECIPES, ...names],
+    recipe_groups: groups,
     allowed_actions: ALLOWED_ACTIONS,
     jobs: recentJobs(),
   });
@@ -118,8 +174,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "invalid JSON body" }, { status: 400 });
   }
 
+  // Eval-collection entries are added to the sparky allowlist on every
+  // request so a promoted recipe is controlable without a server restart.
+  const evalEntries = await loadEvalEntries();
+  const { groups, names } = mergeEvalGroups(evalEntries);
+
   try {
-    const plan = planSparkyCommand(body);
+    const plan = planSparkyCommand(body, { evalRecipeNames: names });
     if (plan.action === "status") {
       const status = await readStatus();
       return NextResponse.json(status);
@@ -152,20 +213,29 @@ export async function POST(request: Request) {
     }
 
     const timeoutMs = plan.action === "start" ? 1_800_000 : 660_000;
+    const isEvalRecipe = plan.recipe !== null && names.includes(plan.recipe);
     void runSparky(plan.args, timeoutMs).then((result) => {
       job.state = result.error === null ? "succeeded" : "failed";
       job.exit_code = result.code;
       job.output = result.output;
       job.error = result.error;
       job.finished_at = new Date().toISOString();
+      // Record a successful start in the eval collection so the recipe can
+      // be promoted. Never run on failure (failure would keep the prior
+      // last-run value; op 7: SUCCESS only).
+      if (plan.action === "start" && result.error === null && isEvalRecipe && plan.recipe !== null) {
+        void markEvalRun(undefined, plan.recipe, true).catch(() => {
+          /* best-effort: eval collection write failure must not fail the job */
+        });
+      }
     });
 
     return NextResponse.json(
       {
         ok: true,
         job,
-        allowed_recipes: ALLOWED_RECIPES,
-        recipe_groups: VALIDATED_RECIPE_GROUPS,
+        allowed_recipes: [...ALLOWED_RECIPES, ...names],
+        recipe_groups: groups,
         allowed_actions: ALLOWED_ACTIONS,
       },
       { status: 202 },

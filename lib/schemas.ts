@@ -111,3 +111,65 @@ export const ValidationIssueSchema = z.object({
   conflictingRecipe: z.string().optional(),
 });
 export type ValidationIssue = z.infer<typeof ValidationIssueSchema>;
+
+// GXTD-1090: evaluation lane. `sparkrun recipe validate --json` (v0.4.x)
+// returns one issue object per problem WITHOUT a field/path key — only
+// severity/code/message plus optional summary/fix/deprecation.
+export const EvalIssueSchema = z.object({
+  severity: z.enum(["error", "warning", "suggestion"]).default("error"),
+  code: z.string().default("unknown"),
+  message: z.string(),
+  summary: z.string().optional(),
+  fix: z.string().optional(),
+  deprecation: z.boolean().optional(),
+});
+export type EvalIssue = z.infer<typeof EvalIssueSchema>;
+
+export const EvalValidationResultSchema = z.object({
+  valid: z.boolean(),
+  issues: z.array(EvalIssueSchema).default([]),
+});
+export type EvalValidationResult = z.infer<typeof EvalValidationResultSchema>;
+
+export const EvalCandidateSchema = z.object({
+  name: z.string(),
+  model: z.string(),
+  description: z.string().default(""),
+  registry: z.string().default(""),
+  min_nodes: z.number().nullable().optional(),
+  tp: z.union([z.number(), z.string()]).nullable().optional(),
+});
+export type EvalCandidate = z.infer<typeof EvalCandidateSchema>;
+
+export const EvalTemplateSchema = z.object({
+  name: z.string(),
+  model: z.string(),
+  surface: z.enum(["tp1", "tp2", "unknown"]),
+  starterYaml: z.string(),
+  essentials: z.record(z.string(), z.string()).default({}),
+  advanced: z.array(z.string()).default([]),
+  source: z.object({
+    recipe: z.string().nullable().default(null),
+    registry: z.string().nullable().default(null),
+    ref: z.string().nullable().default(null),
+    model: z.string().nullable().default(null),
+  }),
+});
+export type EvalTemplate = z.infer<typeof EvalTemplateSchema>;
+
+export const EvalEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  model: z.string().nullable(),
+  description: z.string().nullable(),
+  flow: z.enum(["evaluated", "validated"]),
+  surface: z.enum(["tp1", "tp2", "unknown"]),
+  min_nodes: z.number().nullable(),
+  max_nodes: z.number().nullable(),
+  last_run_success: z.boolean().default(false),
+  last_run_at: z.string().nullable(),
+  validated_at: z.string().nullable(),
+  source_recipe: z.string().nullable(),
+  yaml: z.string(),
+});
+export type EvalEntry = z.infer<typeof EvalEntrySchema>;
