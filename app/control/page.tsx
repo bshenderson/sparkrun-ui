@@ -332,8 +332,10 @@ export default function ControlPage() {
               <a href="/recipes" className="text-sky-600 underline hover:text-sky-500 dark:text-sky-400">
                 Recipes
               </a>{" "}
-              page, pick <span className="font-medium text-zinc-700 dark:text-zinc-300">Evaluate</span> on a
-              model that is not installed yet.
+              page, use the{" "}
+              <span className="font-medium text-zinc-700 dark:text-zinc-300">Not installed</span> section and pick{" "}
+              <span className="font-medium text-zinc-700 dark:text-zinc-300">Evaluate</span> on a model that is not
+              installed yet.
             </CardBody>
           </Card>
         )}
