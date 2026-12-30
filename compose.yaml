@@ -1,0 +1,41 @@
+# GXTD-1075: sparkrun-ui admin control panel on jabber1, behind Authentik.
+# No Docker socket is mounted: the sparky hosts are reached over SSH; control
+# actions are restricted to allowlisted sparky-mode recipes.
+name: jabber1-sparkrun-ui
+services:
+  sparkrun-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # fork-main: built from the local bshenderson/sparkrun-ui fork checkout
+    # (deploy_dir main branch) with homelab customizations committed in-tree.
+    # Rollback: the prior homelab/sparkrun-ui:admin-c8a875b-sparkrun image tag
+    # remains available until the new image passes the a4 regression gate.
+    image: homelab/sparkrun-ui:fork-main
+    platform: linux/arm64
+    container_name: sparkrun-ui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      NODE_ENV: production
+      PORT: "5678"
+      HOME: /home/app
+      HOST_USER: barry
+      SPARKRUN_BIN: /usr/local/bin/sparkrun-readonly
+    volumes:
+      - /home/barry/.local/bin/sparkrun:/usr/local/bin/sparkrun:ro
+      - ./sparkrun-readonly:/usr/local/bin/sparkrun-readonly:ro
+      - /home/barry/.local/share/uv/tools/sparkrun:/home/barry/.local/share/uv/tools/sparkrun:ro
+      - /home/barry/.ssh:/home/app/.ssh:ro
+      - /home/barry/.config/sparkrun:/home/app/.config/sparkrun
+      - /home/barry/.cache/sparkrun:/home/app/.cache/sparkrun
+      - /home/barry/.cache/huggingface:/home/app/.cache/huggingface:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/sparkrun/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

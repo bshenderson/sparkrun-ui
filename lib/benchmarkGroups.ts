@@ -1,11 +1,14 @@
 /**
- * GXTD-1093 — hierarchical benchmark presentation helpers.
+ * Benchmark presentation grouping.
  *
- * Parses a model/recipe name into its nomenclature (family, size, precision,
- * variant) and groups flat `BenchmarkSummary` runs into an L1 family[-size] /
- * L2 [-precision][-variant] tree that collapses to the recipe level by default.
- * Pure functions over existing data — no new wire schema; kept unit-testable in
- * the same style as lib/eval-collection.ts.
+ * Groups flat `BenchmarkSummary` runs into a model → (date + tool) → runs tree:
+ *   L1  model / recipe name
+ *   L2  run date + benchmark framework (tool), with an "N runs - M ok" summary
+ *   L3  individual benchmarks, newest first, each linking to its detail page
+ *
+ * Pure functions over the existing wire data — no new schema; kept unit-testable
+ * in the same style as lib/eval-collection.ts. The model-nomenclature parser is
+ * retained for parity with earlier groupings (and its own tests).
  */
 
 export interface ParsedModel {
@@ -81,83 +84,132 @@ export function l1Label(parsed: ParsedModel): string {
   return parsed.size ? `${base}-${parsed.size}` : base;
 }
 
-/** L2 label: [-precision][-variant]; empty when neither is present. */
-export function l2Label(parsed: ParsedModel): string {
-  const parts = [parsed.precision, parsed.variant].filter(Boolean);
-  return parts.length > 0 ? `-${parts.join("-")}` : "";
-}
+// ---------------------------------------------------------------------------
+// Model → (date + tool) → runs grouping used by the benchmarks page.
+// ---------------------------------------------------------------------------
 
-/** A single benchmark run (from the flat list) plus its parsed nomenclature. */
+/** A single benchmark run in a group. */
 export interface GroupedRun<T> {
   item: T;
-  name: string;
-  parsed: ParsedModel;
 }
 
-/** Distinct recipe/model node at the L2 level, with its runs over time. */
-export interface RecipeGroup<T> {
-  key: string;
-  label: string;
-  l2: string;
-  runs: GroupedRun<T>[];
+/** A date + framework (tool) bucket within a model, holding its runs. */
+export interface DateToolGroup<T> {
+  key: string; // `${date}|${tool}`
+  dateLabel: string; // "2026-12-15" or "" when the run has no start time
+  toolLabel: string; // display name for the benchmark framework (the "tool")
+  runCount: number;
+  okCount: number;
+  runs: GroupedRun<T>[]; // newest first
 }
 
-/** Top-level family[-size] group containing recipe nodes. */
-export interface L1Group<T> {
-  key: string;
-  label: string;
-  recipes: RecipeGroup<T>[];
+/** Top-level model/recipe group containing its date+tool buckets. */
+export interface ModelGroup<T> {
+  key: string; // stable recipe identity (or the benchmark id when unnamed)
+  label: string; // cleaned display name for the header
+  groups: DateToolGroup<T>[]; // newest first
   runCount: number;
 }
 
-function nameOf<T>(item: T): string {
+function asRecord(item: object): Record<string, unknown> {
+  return item as Record<string, unknown>;
+}
+
+/** Stable grouping key: the recipe name, falling back to the benchmark id. */
+export function recipeKeyOf<T>(item: T): string {
   const anyItem = item as { recipe?: unknown; id?: unknown };
-  return String(anyItem.recipe ?? anyItem.id ?? "").trim();
+  const raw = String(anyItem.recipe ?? anyItem.id ?? "").trim();
+  return raw;
+}
+
+/** Clean a recipe name for display: drop the leading `@` and file extension. */
+export function cleanRecipeLabel(name: string): string {
+  let label = name.replace(/^@/, "");
+  // Strip a trailing recipe filename so path-style recipes read as their dir.
+  if (label.endsWith("/recipe.yaml") || label.endsWith("/recipe.yml")) {
+    label = label.slice(0, -"/recipe.yaml".length);
+  } else {
+    label = label.replace(/\.ya?ml$/, "");
+  }
+  return label.trim() || name;
+}
+
+/** Map a benchmark framework to the human "tool" label shown in the header. */
+export function toolDisplay(framework: string | null | undefined): string {
+  if (!framework) return "unknown";
+  switch (framework) {
+    case "llama-benchy":
+      return "llama-bench";
+    default:
+      return framework;
+  }
+}
+
+function dateOf<T extends object>(item: T): string {
+  const startedAt = String(asRecord(item).startedAt ?? "");
+  return startedAt.slice(0, 10); // "" when absent
+}
+
+/** Newest-first ordering for a bucket's runs (by startedAt; empty dates last). */
+function sortRunsNewestFirst<T extends object>(runs: GroupedRun<T>[]): void {
+  runs.sort((a, b) => {
+    const ta = String(asRecord(a.item).startedAt ?? "");
+    const tb = String(asRecord(b.item).startedAt ?? "");
+    return tb.localeCompare(ta);
+  });
+}
+
+/** Newest-first ordering for date+tool buckets (by their latest run; empty last). */
+function sortBucketsNewestFirst<T extends object>(groups: DateToolGroup<T>[]): void {
+  const newest = (g: DateToolGroup<T>): string =>
+    g.runs.reduce((m, r) => {
+      const t = String(asRecord(r.item).startedAt ?? "");
+      return t > m ? t : m;
+    }, "");
+  groups.sort((a, b) => newest(b).localeCompare(newest(a)));
 }
 
 /**
- * Group flat benchmark runs into an L1/L2 tree. Collapsed to the recipe level
- * by default (each distinct model name is a node); `runs` are ordered newest
- * first so the aggregate-over-time view reads top-to-bottom as most-recent-first.
+ * Group flat benchmark runs into a model → (date + tool) → runs tree. Each
+ * distinct recipe is a top-level node; within it, runs are bucketed by their
+ * start date and framework so the "tool + date" grouping reads at a glance.
  */
-export function buildBenchmarkGroups<T extends object>(items: T[]): L1Group<T>[] {
-  const byRecipe = new Map<string, GroupedRun<T>[]>();
+export function buildBenchmarkGroups<T extends object>(items: T[]): ModelGroup<T>[] {
+  const byModel = new Map<string, GroupedRun<T>[]>();
   for (const item of items) {
-    const name = nameOf(item);
-    if (!name) continue;
-    const parsed = parseModelNomenclature(name);
-    const list = byRecipe.get(name) ?? [];
-    list.push({ item, name, parsed });
-    byRecipe.set(name, list);
+    const key = recipeKeyOf(item);
+    if (!key) continue;
+    const list = byModel.get(key) ?? [];
+    list.push({ item });
+    byModel.set(key, list);
   }
 
-  // Order runs newest-first within each recipe (by startedAt/updatedAt if present).
-  const sortRuns = <R extends { item: object; }>(runs: R[]): void => {
-    runs.sort((a, b) => {
-      const ta = String((a.item as Record<string, unknown>).startedAt ?? "");
-      const tb = String((b.item as Record<string, unknown>).startedAt ?? "");
-      return tb.localeCompare(ta);
-    });
-  };
+  const models: ModelGroup<T>[] = [];
+  for (const [key, runs] of byModel) {
+    const buckets = new Map<string, DateToolGroup<T>>();
+    for (const run of runs) {
+      const record = asRecord(run.item);
+      const dateLabel = dateOf(run.item);
+      const framework = typeof record.framework === "string" ? record.framework : null;
+      const toolLabel = toolDisplay(framework);
+      const bucketKey = `${dateLabel}|${toolLabel}`;
 
-  const l1Map = new Map<string, L1Group<T>>();
-  for (const [name, runs] of byRecipe) {
-    sortRuns(runs);
-    const parsed = runs[0].parsed;
-    const l1Key = l1Label(parsed);
-    const group = l1Map.get(l1Key) ?? { key: l1Key, label: l1Key, recipes: [], runCount: 0 };
-    group.recipes.push({
-      key: name,
-      label: name,
-      l2: l2Label(parsed),
-      runs,
-    });
-    group.runCount += runs.length;
-    l1Map.set(l1Key, group);
+      let bucket = buckets.get(bucketKey);
+      if (!bucket) {
+        bucket = { key: bucketKey, dateLabel, toolLabel, runCount: 0, okCount: 0, runs: [] };
+        buckets.set(bucketKey, bucket);
+      }
+      bucket.runs.push(run);
+      bucket.runCount += 1;
+      if (record.status === "completed") bucket.okCount += 1;
+    }
+
+    const groups = [...buckets.values()];
+    for (const g of groups) sortRunsNewestFirst(g.runs);
+    sortBucketsNewestFirst(groups);
+
+    models.push({ key, label: cleanRecipeLabel(key), groups, runCount: runs.length });
   }
 
-  // Deterministic ordering: family alphabetically, recipes within a family too.
-  const groups = [...l1Map.values()];
-  for (const g of groups) g.recipes.sort((a, b) => a.label.localeCompare(b.label));
-  return groups.sort((a, b) => a.key.localeCompare(b.key));
+  return models.sort((a, b) => a.label.localeCompare(b.label));
 }

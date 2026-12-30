@@ -285,7 +285,14 @@ export function RecipesBrowser({
                         </td>
                         <td className="px-4 py-2 font-mono text-xs text-zinc-600 dark:text-zinc-400">
                           <div className="flex flex-col gap-1">
-                            <span>{r.model}</span>
+                            <button
+                              type="button"
+                              onClick={() => setOpenRecipe(r.name)}
+                              title={`View recipe for ${r.model}`}
+                              className="cursor-pointer text-left underline decoration-zinc-400 decoration-dotted underline-offset-2 hover:text-sky-600 dark:hover:text-sky-400"
+                            >
+                              {r.model}
+                            </button>
                             <span>
                               <Badge tone="sky">{r.runtime}</Badge>
                             </span>

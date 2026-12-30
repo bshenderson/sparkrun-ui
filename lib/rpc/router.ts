@@ -51,6 +51,7 @@ export const router = {
     profiles: benchmarks.profiles,
     run: benchmarks.run,
     watch: benchmarks.watch,
+    remove: benchmarks.remove,
   },
   logs: {
     stream: logs.stream,

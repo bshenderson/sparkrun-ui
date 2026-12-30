@@ -110,6 +110,14 @@ export function BenchmarkDetail({
 
   const baseArgs = useMemo(() => Object.entries(state?.base_args ?? {}), [state?.base_args]);
 
+  // tool-eval-bench runs carry a different consolidated schema (final_score /
+  // rating / deployability) than llama-benchy's per-run benchmark metrics.
+  const isToolEval =
+    state?.framework === "tool-eval-bench" ||
+    (consolidated != null &&
+      !Array.isArray((consolidated as unknown as Record<string, any>).benchmarks) &&
+      typeof (consolidated as unknown as Record<string, any>).final_score !== "undefined");
+
   if (!state) {
     return (
       <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
@@ -215,10 +223,12 @@ export function BenchmarkDetail({
 
       <Card>
         <CardHeader>
-          <CardTitle>Throughput & latency</CardTitle>
+          <CardTitle>{isToolEval ? "Tool Eval Bench results" : "Throughput & latency"}</CardTitle>
         </CardHeader>
         <CardBody>
-          {consolidated && consolidated.benchmarks.length > 0 ? (
+          {isToolEval && consolidated ? (
+            <ToolEvalResults c={consolidated as unknown as Record<string, any>} />
+          ) : consolidated && Array.isArray(consolidated.benchmarks) && consolidated.benchmarks.length > 0 ? (
             <BenchmarkCharts consolidated={consolidated} />
           ) : (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
@@ -259,6 +269,147 @@ export function BenchmarkDetail({
       )}
     </div>
   );
+}
+
+/** Render a tool-eval-bench consolidated result (final score, safety gate, and per-scenario detail). */
+function ToolEvalResults({ c }: { c: Record<string, any> }) {
+  const scores = (c.scores ?? {}) as Record<string, any>;
+  const safetyGate = (c.safety_gate ?? {}) as Record<string, any>;
+
+  const finalScore = c.final_score ?? scores.final_score;
+  // tool-eval-bench writes `rating` as a plain string ("★★★★★ Excellent"); some
+  // shapes use {stars, label}. Render whichever is present.
+  const rawRating: unknown = c.rating ?? scores.rating;
+  const ratingLabel =
+    typeof rawRating === "string" && rawRating.length > 0
+      ? rawRating
+      : rawRating && typeof rawRating === "object"
+        ? `${stars((rawRating as { stars?: number }).stars ?? 0)} ${(rawRating as { label?: string }).label ?? ""}`.trim() || undefined
+        : undefined;
+  const deployability = c.deployability ?? scores.deployability;
+  const responsiveness = c.responsiveness ?? scores.responsiveness;
+  const totalScenarios = c.total_scenarios ?? scores.total_scenarios;
+  const categoryScores: any[] = Array.isArray(scores.category_scores) ? scores.category_scores : [];
+  const scenarioResults: any[] = Array.isArray(scores.scenario_results) ? scores.scenario_results : [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <MetricTile label="Final score" value={fmtNum(finalScore)} />
+        <MetricTile label="Rating" value={ratingLabel ?? "—"} />
+        <MetricTile label="Deployability" value={fmtPct(deployability)} />
+        <MetricTile label="Responsiveness" value={fmtPct(responsiveness)} />
+      </div>
+
+      {safetyGate.passed !== undefined && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge tone={safetyGate.passed ? "green" : "red"}>
+            {safetyGate.passed ? "Safety passed" : "Safety failed"}
+          </Badge>
+          {Array.isArray(safetyGate.warnings) && safetyGate.warnings.length > 0 && (
+            <span className="text-xs text-amber-600 dark:text-amber-400">{safetyGate.warnings.join("; ")}</span>
+          )}
+        </div>
+      )}
+
+      {categoryScores.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 text-left text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                <th className="py-1.5 pr-3">Category</th>
+                <th className="py-1.5 pr-3">Score</th>
+                <th className="py-1.5 pr-3">%</th>
+                <th className="py-1.5">Pass / Partial / Fail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categoryScores.map((row, i) => (
+                <tr key={i} className="border-b border-zinc-100 dark:border-zinc-800/60">
+                  <td className="py-1.5 pr-3 font-medium">{row.label ?? row.category ?? "—"}</td>
+                  <td className="py-1.5 pr-3 font-mono text-xs">
+                    {fmtNum(row.earned)} / {fmtNum(row.max)}
+                  </td>
+                  <td className="py-1.5 pr-3">{fmtPct(row.percent)}</td>
+                  <td className="py-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    {row.pass_count ?? 0} / {row.partial_count ?? 0} / {row.fail_count ?? 0}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {scenarioResults.length > 0 && (
+        <div className="overflow-x-auto">
+          <p className="mb-1 text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            Scenarios ({scenarioResults.length}{totalScenarios != null ? ` of ${totalScenarios}` : ""})
+          </p>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 text-left text-xs uppercase tracking-wide text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                <th className="py-1.5 pr-3">Scenario</th>
+                <th className="py-1.5 pr-3">Status</th>
+                <th className="py-1.5 pr-3">Points</th>
+                <th className="py-1.5 pr-3">Duration (s)</th>
+                <th className="py-1.5">Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scenarioResults.map((row, i) => (
+                <tr key={i} className="border-b border-zinc-100 align-top dark:border-zinc-800/60">
+                  <td className="py-1.5 pr-3 font-mono text-xs">{String(row.scenario_id ?? `#${i}`)}</td>
+                  <td className="py-1.5 pr-3">
+                    {row.status ? (
+                      <Badge tone={row.status === "pass" ? "green" : row.status === "fail" ? "red" : "amber"}>
+                        {String(row.status)}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="py-1.5 pr-3 font-mono text-xs">{fmtNum(row.points)}</td>
+                  <td className="py-1.5 pr-3 font-mono text-xs">
+                    {row.duration_seconds != null ? fmtNum(row.duration_seconds) : "—"}
+                  </td>
+                  <td className="py-1.5 text-xs text-zinc-600 dark:text-zinc-300">{row.summary ?? row.note ?? ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MetricTile({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-md border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+      <p className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{label}</p>
+      <p className="mt-1 font-mono text-lg font-semibold">{value}</p>
+    </div>
+  );
+}
+
+function fmtNum(n: unknown): string {
+  if (n == null) return "—";
+  const num = Number(n);
+  return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : "—";
+}
+
+function fmtPct(p: unknown): string {
+  if (p == null) return "—";
+  const num = Number(p);
+  if (!Number.isFinite(num)) return "—";
+  // Percent fields may arrive as 0-1 fractions or 0-100.
+  return `${Math.round((num <= 1 ? num * 100 : num) * 10) / 10}%`;
+}
+
+function stars(n: number): string {
+  const clamped = Math.max(0, Math.min(5, n));
+  return "★".repeat(Math.round(clamped)) + "☆".repeat(5 - Math.round(clamped));
 }
 
 function Row({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {

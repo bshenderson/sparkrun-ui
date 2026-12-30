@@ -17,7 +17,7 @@ interface EvalCandidatesSectionProps {
  * mode, reusing the dialog's template/validate/save flow unchanged.
  */
 export function EvalCandidatesSection({ candidates, onSaved }: EvalCandidatesSectionProps) {
-  const [activeName, setActiveName] = useState<string | null>(null);
+  const [active, setActive] = useState<{ name: string; registry?: string } | null>(null);
 
   if (candidates.length === 0) return null;
 
@@ -44,17 +44,18 @@ export function EvalCandidatesSection({ candidates, onSaved }: EvalCandidatesSec
                 {[c.model, c.registry].filter(Boolean).join(" · ") || "no details"}
               </div>
             </div>
-            <Button size="sm" onClick={() => setActiveName(c.name)}>
+            <Button size="sm" onClick={() => setActive({name: c.name, registry: c.registry})}>
               Evaluate
             </Button>
           </div>
         ))}
       </div>
-      {activeName && (
+      {active && (
         <EvaluateDialog
-          recipeName={activeName}
+          recipeName={active.name}
+          recipeRegistry={active.registry ?? null}
           onOpenChange={(open) => {
-            if (!open) setActiveName(null);
+            if (!open) setActive(null);
           }}
           onSaved={onSaved}
         />

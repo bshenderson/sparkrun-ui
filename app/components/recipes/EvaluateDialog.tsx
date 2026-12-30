@@ -17,6 +17,8 @@ type Doc = Record<string, any>;
 interface EvaluateDialogProps {
   /** Recipe/entry name driving the dialog; null closes it. */
   recipeName: string | null;
+  /** Upstream registry to resolve the source recipe from (candidate path). */
+  recipeRegistry?: string | null;
   /** Edit an existing collection entry instead of templating upstream. */
   editMode?: boolean;
   onOpenChange: (open: boolean) => void;
@@ -82,6 +84,7 @@ function envFromDoc(doc: Doc | null): {key: string; value: string}[] {
 
 export function EvaluateDialog({
   recipeName,
+  recipeRegistry,
   editMode = false,
   onOpenChange,
   onSaved,
@@ -140,7 +143,7 @@ export function EvaluateDialog({
             setEnvRows(envFromDoc(parsed));
           }
         } else {
-          const t = await api.template({name: recipeName});
+          const t = await api.template({name: recipeName, registry: recipeRegistry ?? undefined});
           const parsed = parseText(t.starterYaml);
           if (!parsed) throw new Error("The generated starter YAML could not be parsed.");
           if (!cancelled) {
@@ -158,7 +161,7 @@ export function EvaluateDialog({
     return () => {
       cancelled = true;
     };
-  }, [recipeName, editMode]);
+  }, [recipeName, editMode, recipeRegistry]);
 
   // Persist draft form state so Cancel -> Edit can resume it later.
   useEffect(() => {
@@ -357,6 +360,16 @@ export function EvaluateDialog({
             {doc && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {!editMode && template?.source && (template.source.registry || template.source.ref) ? (
+                    <Field label="Source builder repo" help="Where this recipe was pulled from — the upstream registry and model it was derived from." className="sm:col-span-2">
+                      <div className="flex flex-wrap items-center gap-x-3 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-mono text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300">
+                        <span className="font-medium">{template.source.registry ? `@${template.source.registry}/${recipeName}` : template.source.recipe}</span>
+                        {template.source.model && (
+                          <span className="text-zinc-500 dark:text-zinc-400">{template.source.model}</span>
+                        )}
+                      </div>
+                    </Field>
+                  ) : null}
                   <Field label="Surface" help="Node range and tensor parallelism follow the selected surface.">
                     <Select
                       value={surface}

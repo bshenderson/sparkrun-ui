@@ -1,4 +1,4 @@
-import { open, readFile, readdir, stat } from "node:fs/promises";
+import { open, readFile, readdir, rm, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -265,4 +265,28 @@ export function deriveStatus(state: BenchmarkState): BenchmarkSummary["status"] 
   // Any unrecognized status without an ended_at is still in-flight.
   if (!last.ended_at) return "running";
   return "unknown";
+}
+
+/**
+ * Remove a benchmark run from the cache on disk (state.yaml, runs/, and
+ * consolidated.json). Guarded by the same id shape used elsewhere so only a
+ * well-formed `bench_<hex>` dir is ever touched. Returns whether it existed.
+ */
+export async function deleteBenchmark(
+  id: string,
+): Promise<{ removed: boolean; existed: boolean }> {
+  if (!/^bench_[a-z0-9]+$/.test(id)) {
+    throw new Error(`invalid benchmark id ${id}`);
+  }
+  const dir = join(BENCH_DIR, id);
+  let existed = true;
+  try {
+    await stat(dir);
+  } catch {
+    existed = false;
+  }
+  if (existed) {
+    await rm(dir, { recursive: true, force: true });
+  }
+  return { removed: existed, existed };
 }

@@ -1,0 +1,62 @@
+#!/bin/bash
+# Read-only guard for the sparkrun CLI used by sparkrun-ui.
+# Allows only read-only subcommands; lifecycle and configuration mutations fail closed.
+set -euo pipefail
+
+REAL=/usr/local/bin/sparkrun
+args=("$@")
+i=0
+while (( i < ${#args[@]} )); do
+  case "${args[$i]}" in
+    -v|-vv|-vvv|-q|--verbose|--quiet)
+      ((i++))
+      continue
+      ;;
+    --version|-V|--help|-h)
+      exec "$REAL" "${args[@]}"
+      ;;
+    *) break ;;
+  esac
+done
+
+cmd="${args[$i]:-}"
+allowed=0
+case "$cmd" in
+  --version|-V|--help|-h|status|logs)
+    allowed=1
+    ;;
+  list|search|show)
+    allowed=1
+    ;;
+  recipe)
+    sub="${args[$((i + 1))]:-}"
+    case "$sub" in
+      list|show|search|vram|validate) allowed=1 ;;
+    esac
+    ;;
+  cluster)
+    sub="${args[$((i + 1))]:-}"
+    case "$sub" in
+      list|show|status|monitor|default|inspect) allowed=1 ;;
+    esac
+    ;;
+  registry)
+    sub="${args[$((i + 1))]:-}"
+    case "$sub" in
+      list|show-benchmark-profile|list-benchmark-profiles) allowed=1 ;;
+    esac
+    ;;
+  proxy)
+    sub="${args[$((i + 1))]:-}"
+    case "$sub" in
+      status|models) allowed=1 ;;
+    esac
+    ;;
+esac
+
+if [[ "$allowed" != 1 ]]; then
+  printf 'sparkrun-ui is deployed read-only; rejected: sparkrun %s\n' "${args[*]}" >&2
+  exit 126
+fi
+
+exec "$REAL" "${args[@]}"

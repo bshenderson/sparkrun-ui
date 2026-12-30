@@ -242,6 +242,53 @@ export function buildStarterYaml(input: EvalStarterInput): string {
   return `${body}\n${todo}\n`;
 }
 
+/** Overlay surface-appropriate node/parallelism values onto a recipe doc. */
+function applySurface(doc: Record<string, unknown>, surface: EvalSurface): void {
+  const nodes = SURFACE_NODES[surface];
+  doc.min_nodes = nodes.min;
+  doc.max_nodes = nodes.max;
+  if (typeof doc.defaults === "object" && doc.defaults !== null) {
+    const d = doc.defaults as Record<string, unknown>;
+    d.tensor_parallel = surface === "tp2" ? 2 : 1;
+    if (d.pipeline_parallel == null) d.pipeline_parallel = 1;
+  } else {
+    doc.defaults = { port: 8000, host: "0.0.0.0", tensor_parallel: nodes.tp, pipeline_parallel: 1 };
+  }
+}
+
+/**
+ * Build a starter recipe FROM the upstream candidate's real recipe (fetched via
+ * `sparkrun recipe show <name> --json`), so container/command/defaults carry
+ * genuine values instead of null placeholders. Surface-appropriate node counts
+ * and tensor parallelism are overlaid; missing essentials get sane defaults so
+ * a validate round-trip yields actionable issues rather than a parse error.
+ */
+export function buildStarterFromUpstream(
+  input: EvalStarterInput & { registry?: string | null },
+  upstream: Record<string, unknown>,
+): string {
+  const surface: EvalSurface = input.surface === "tp2" ? "tp2" : "tp1";
+  const doc = structuredClone(upstream) as Record<string, unknown>;
+  if (doc.recipe_version == null) doc.recipe_version = "2";
+  doc.name = input.name;
+  if (input.model) doc.model = input.model;
+  if (doc.builder == null) doc.builder = "eugr";
+  if (doc.runtime == null) doc.runtime = "vllm-distributed";
+  // `null` placeholders keep any still-missing essentials visible to validate.
+  if (doc.container == null && !("container" in doc)) doc.container = null;
+  applySurface(doc, surface);
+
+  const body = stringify(doc, { lineWidth: 0 });
+  const filledModel = Boolean(input.model || upstream.model);
+  const todo = [
+    "# essentials still required to run:",
+    EVAL_ESSENTIAL_FIELDS.map((f) => `#   - ${f}` + (f === "model" && filledModel ? " (pre-filled)" : "")).join("\n"),
+    "",
+    `# advanced (optional): ${EVAL_ADVANCED_FIELDS.join(", ")}`,
+  ].join("\n");
+  return `${body}\n${todo}\n`;
+}
+
 export interface EvalTemplateSource {
   recipe: string | null;
   registry: string | null;
@@ -318,13 +365,25 @@ export const template = os
   .output(EvalTemplateSchema)
   .handler(async ({ input }) => {
     const surface: EvalTemplate["surface"] = input.surface ?? "tp1";
-    const starter = buildStarterYaml({
-      name: input.name,
-      model: input.model ?? null,
-      surface,
-    });
+    // GXTD-1094 — populate the draft from the upstream recipe's real content so
+    // it is viable/runnable instead of null placeholders (which fail validation).
+    // `sparkrun recipe show <@reg/name> --json` returns container/model/defaults;
+    // fall back to a bare skeleton when the upstream recipe can't be resolved.
+    const ref = input.registry ? `@${input.registry}/${input.name}` : input.name;
+    let starter = buildStarterYaml({ name: input.name, model: input.model ?? null, surface });
+    try {
+      const raw = await runSparkrunJson(["recipe", "show", ref, "--json"]);
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        starter = buildStarterFromUpstream(
+          { name: input.name, model: input.model ?? null, surface },
+          raw as Record<string, unknown>,
+        );
+      }
+    } catch {
+      // Upstream not resolvable (registry not cloned / no network) — keep skeleton.
+    }
     const source: EvalTemplateSource = {
-      recipe: input.registry ? `@${input.registry}/${input.name}` : input.name,
+      recipe: ref,
       registry: input.registry ?? null,
       ref: null,
       model: input.model ?? null,

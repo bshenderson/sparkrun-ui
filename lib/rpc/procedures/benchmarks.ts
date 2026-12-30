@@ -15,6 +15,7 @@ import {
   watchBenchmarkLogs,
   deriveStatus,
   isTerminalStatus,
+  deleteBenchmark,
   type BenchmarkState,
 } from "@/lib/state";
 
@@ -232,4 +233,17 @@ export const watch = os
       fileAc.abort();
       unsubscribe?.();
     }
+  });
+
+/**
+ * Remove a finished benchmark run from the cache (state + runs + consolidated).
+ * Admin write path — refused on read-only deployments. The UI shows a confirm
+ * dialog before calling this so an accidental click can't wipe a result set.
+ */
+export const remove = os
+  .input(z.object({ id: z.string().min(1) }))
+  .output(z.object({ removed: z.boolean(), existed: z.boolean() }))
+  .handler(async ({ input }) => {
+    readOnlyForbidden();
+    return deleteBenchmark(input.id);
   });
