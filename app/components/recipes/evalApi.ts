@@ -6,6 +6,7 @@ import type {
   EvalTemplate,
   EvalValidationResult,
 } from "@/lib/schemas";
+import { evalGroupLabel } from "@/lib/eval-group-label";
 
 /**
  * Typed thin wrapper over the `eval` RPC namespace (lib/rpc/router.ts).
@@ -87,8 +88,11 @@ export { requireEvalApi };
 /** Map a tp1/tp2 surface to its display group label, mirroring the
  * control page's validated recipe groups so promoted entries
  * land in the matching sub-panel. */
-export function evalSurfaceGroupLabel(surface?: string | null): string {
-  return surface === "tp2" ? "Jabber1+Jabber2 - TP2" : "Jabber2 - TP1";
+export function evalSurfaceGroupLabel(
+  surface?: string | null,
+  preferredHost?: string | null,
+): string {
+  return evalGroupLabel({ surface, preferred_host: preferredHost });
 }
 
 /** Extract the actionable fix hint from a validation issue, if any. */

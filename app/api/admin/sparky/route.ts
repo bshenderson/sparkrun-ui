@@ -15,6 +15,10 @@ import {
   resolveCollectionRoot,
   type EvalRecipeEntry,
 } from "@/lib/eval-collection";
+import { evalGroupLabel as groupLabelFor } from "@/lib/eval-group-label";
+import { buildBenchArgs } from "@/lib/bench";
+import type { BenchLaunchBody } from "@/lib/bench";
+import { startBenchmark } from "@/lib/sparkrun";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -117,7 +121,7 @@ async function loadEvalEntries(): Promise<EvalRecipeEntry[]> {
  * app/components/recipes/evalApi.ts so promoted recipes land in the
  * matching validated sub-panel). TP1 entries pin to the jabber2 default. */
 function evalGroupLabel(entry: EvalRecipeEntry): string {
-  return entry.surface === "tp2" ? "Jabber1+Jabber2 - TP2" : "Jabber2 - TP1";
+  return groupLabelFor({ surface: entry.surface, preferred_host: entry.preferred_host });
 }
 
 /** Merge validated eval entry names into the frozen validated groups and
@@ -172,6 +176,22 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ ok: false, error: "invalid JSON body" }, { status: 400 });
+  }
+
+  // GXTD-1092 — scoped benchmark launch (admin-only), reusing this route's
+  // x-authentik-groups gate. Distinct from the sparky control actions below;
+  // does not touch the frozen read-only oRPC contract.
+  if (body && typeof body === "object" && (body as { action?: unknown }).action === "run_benchmark") {
+    try {
+      const args = buildBenchArgs(body as BenchLaunchBody);
+      const { id } = await startBenchmark(args, 30_000);
+      return NextResponse.json({ ok: true, id });
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : String(err) },
+        { status: 422 },
+      );
+    }
   }
 
   // Eval-collection entries are added to the sparky allowlist on every

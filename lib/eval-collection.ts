@@ -37,6 +37,7 @@ export interface EvalMetadata {
   last_run_success?: boolean;
   last_run_at?: string | null;
   validated_at?: string | null;
+  preferred_host?: string | null;
 }
 
 export interface EvalRecipeEntry {
@@ -45,6 +46,7 @@ export interface EvalRecipeEntry {
   description: string | null;
   flow: EvalFlow;
   surface: EvalSurface;
+  preferred_host: string | null;
   min_nodes: number | null;
   max_nodes: number | null;
   metadata: EvalMetadata;
@@ -293,6 +295,7 @@ function entryFromFile(
       doc && typeof doc.description === "string" ? doc.description : null,
     flow: metadata.flow === "validated" ? "validated" : metadata.flow === "evaluated" ? "evaluated" : "validated",
     surface: surfaceFor(min ?? doc?.desired_min_nodes, max ?? doc?.desired_max_nodes),
+    preferred_host: typeof metadata.preferred_host === "string" ? metadata.preferred_host : null,
     min_nodes: min ?? toFiniteNumber(doc?.desired_min_nodes),
     max_nodes: max ?? toFiniteNumber(doc?.desired_max_nodes),
     metadata,
