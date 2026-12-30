@@ -3,16 +3,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { Activity, BookText, Gauge, LineChart, Menu, MessageSquare, Rocket, X } from "lucide-react";
+import { Activity, BookText, Gauge, LineChart, Menu, Power, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const items = [
   { href: "/dashboard", label: "Dashboard", icon: Activity },
   { href: "/recipes", label: "Recipes", icon: BookText },
-  { href: "/launch", label: "Launch", icon: Rocket },
   { href: "/benchmarks", label: "Benchmarks", icon: Gauge },
+  { href: "/control", label: "Control", icon: Power },
   { href: "/monitor", label: "Monitor", icon: LineChart },
-  { href: "/chat", label: "Chat", icon: MessageSquare },
 ];
 
 function NavLink({

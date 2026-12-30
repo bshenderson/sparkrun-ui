@@ -1,13 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { AlertTriangle, Rocket } from "lucide-react";
 import { rpc } from "@/lib/rpc/client";
 import type { ClusterStatus } from "@/lib/schemas";
 import type { RunningRecipeDisplay } from "@/lib/runningRecipes";
 import { Card, CardBody } from "@/app/components/ui/Card";
 import { Badge } from "@/app/components/ui/Badge";
-import { Button } from "@/app/components/ui/Button";
 import { WorkloadCard } from "./WorkloadCard";
 import { AggregateStats } from "./AggregateStats";
 
@@ -106,15 +104,9 @@ export function DashboardLive({
                   No workloads running
                 </h3>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  Launch a recipe to start an inference workload on your cluster.
+                  Use the Control panel to start or stop a validated Sparky recipe.
                 </p>
               </div>
-              <Link href="/launch">
-                <Button variant="primary">
-                  <Rocket size={14} />
-                  Launch a recipe
-                </Button>
-              </Link>
             </CardBody>
           </Card>
         ) : (

@@ -9,7 +9,7 @@ export function Footer() {
     <footer className="mt-12 border-t border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-6 py-6 text-sm sm:flex-row">
         <div className="flex items-center gap-2 text-zinc-500 dark:text-zinc-400">
-          <Image src="/logo.svg" alt="" width={16} height={16} />
+          <Image src="/sparkrun/logo.svg" alt="" width={16} height={16} />
           <span>
             <span className="font-medium text-zinc-700 dark:text-zinc-300">sparkrun-ui</span> · web
             UI for{" "}

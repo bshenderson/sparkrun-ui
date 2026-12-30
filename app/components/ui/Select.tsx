@@ -42,6 +42,7 @@ export function Select({
 
   return (
     <BaseSelect.Root
+      items={options}
       value={value}
       onValueChange={(v) => {
         if (v != null) onValueChange(String(v));

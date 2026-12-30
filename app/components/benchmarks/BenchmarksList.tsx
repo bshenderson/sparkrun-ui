@@ -1,7 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
 import { Card, CardBody } from "@/app/components/ui/Card";
 import { Badge } from "@/app/components/ui/Badge";
 import { Button } from "@/app/components/ui/Button";
@@ -51,12 +50,6 @@ export function BenchmarksList({ benchmarks }: { benchmarks: BenchmarkSummary[] 
               <span className="text-zinc-400">({failedCount})</span>
             </label>
           )}
-          <Link href="/benchmarks/new">
-            <Button variant="primary">
-              <Plus size={14} />
-              New benchmark
-            </Button>
-          </Link>
         </div>
       </div>
 

@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Served beneath the authenticated dashboard-sso origin at /sparkrun.
+  basePath: "/sparkrun",
   // Self-contained server bundle so the Docker runtime image only
   // needs node + .next/standalone, not the full node_modules.
   output: "standalone",

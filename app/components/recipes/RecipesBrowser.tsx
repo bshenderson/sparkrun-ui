@@ -1,7 +1,6 @@
 "use client";
 import { useMemo, useState, useEffect } from "react";
-import Link from "next/link";
-import { Rocket, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Card, CardBody } from "@/app/components/ui/Card";
 import { Badge } from "@/app/components/ui/Badge";
 import { Button } from "@/app/components/ui/Button";
@@ -11,7 +10,6 @@ import { Input } from "@/app/components/ui/Field";
 import type { RecipeListItem } from "@/lib/schemas";
 import { RecipeInfoPopover } from "./RecipeInfoPopover";
 import { RecipeShowDialog } from "./RecipeShowDialog";
-import { UpdateSparkrunButton } from "@/app/components/dashboard/UpdateSparkrunButton";
 
 export function RecipesBrowser({
   recipes,
@@ -43,6 +41,18 @@ export function RecipesBrowser({
     }
     return false;
   });
+  const [nodes, setNodes] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("recipes-nodes") ?? "all";
+    }
+    return "all";
+  });
+  const [tp, setTp] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("recipes-tp") ?? "all";
+    }
+    return "all";
+  });
 
   useEffect(() => {
     localStorage.setItem("recipes-registry", registry);
@@ -55,6 +65,14 @@ export function RecipesBrowser({
   useEffect(() => {
     localStorage.setItem("recipes-running-only", String(showRunningOnly));
   }, [showRunningOnly]);
+
+  useEffect(() => {
+    localStorage.setItem("recipes-nodes", nodes);
+  }, [nodes]);
+
+  useEffect(() => {
+    localStorage.setItem("recipes-tp", tp);
+  }, [tp]);
 
   const [openRecipe, setOpenRecipe] = useState<string | null>(null);
 
@@ -69,11 +87,13 @@ export function RecipesBrowser({
     return recipes.filter((r) => {
       if (showRunningOnly && !running.has(r.name)) return false;
       if (registry !== "all" && r.registry !== registry) return false;
+      if (nodes !== "all" && String(r.min_nodes) !== nodes) return false;
+      if (tp !== "all" && String(r.tp ?? "") !== tp) return false;
       if (!term) return true;
       const hay = `${r.name} ${r.model} ${r.description ?? ""} ${r.runtime}`.toLowerCase();
       return hay.includes(term);
     });
-  }, [recipes, registry, search, showRunningOnly, running]);
+  }, [recipes, registry, nodes, tp, search, showRunningOnly, running]);
 
   const byRegistry = useMemo(() => {
     const m = new Map<string, RecipeListItem[]>();
@@ -94,10 +114,49 @@ export function RecipesBrowser({
     })),
   ];
 
-  const hasActiveFilters = registry !== "all" || search !== "" || showRunningOnly;
+  const nodeValues = useMemo(
+    () =>
+      Array.from(new Set(recipes.map((r) => String(r.min_nodes)))).sort(
+        (a, b) => Number(a) - Number(b),
+      ),
+    [recipes],
+  );
+  const tpValues = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          recipes
+            .map((r) => (r.tp === null || r.tp === undefined ? "" : String(r.tp)))
+            .filter(Boolean),
+        ),
+      ).sort((a, b) => Number(a) - Number(b)),
+    [recipes],
+  );
+
+  const nodeOptions = [
+    { value: "all", label: "All nodes", description: `${recipes.length} recipes` },
+    ...nodeValues.map((value) => ({
+      value,
+      label: `${value} node${value === "1" ? "" : "s"}`,
+      description: `${recipes.filter((r) => String(r.min_nodes) === value).length} recipes`,
+    })),
+  ];
+  const tpOptions = [
+    { value: "all", label: "All TP", description: `${recipes.length} recipes` },
+    ...tpValues.map((value) => ({
+      value,
+      label: `TP${value}`,
+      description: `${recipes.filter((r) => String(r.tp ?? "") === value).length} recipes`,
+    })),
+  ];
+
+  const hasActiveFilters =
+    registry !== "all" || nodes !== "all" || tp !== "all" || search !== "" || showRunningOnly;
 
   const clearFilters = () => {
     setRegistry("all");
+    setNodes("all");
+    setTp("all");
     setSearch("");
     setShowRunningOnly(false);
   };
@@ -112,7 +171,6 @@ export function RecipesBrowser({
               {filtered.length} of {recipes.length}
             </p>
           </div>
-          <UpdateSparkrunButton />
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-zinc-900/40">
           <div className="relative min-w-[12rem] flex-1">
@@ -124,15 +182,42 @@ export function RecipesBrowser({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name, model, runtime…"
-              className="bg-white pl-8 dark:bg-zinc-900"
+              className="bg-white pr-8 pl-8 dark:bg-zinc-900"
             />
+            {search !== "" && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                title="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute top-1/2 right-2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
-          <div className="w-44">
+          <div className="w-40">
             <Select
               value={registry}
               onValueChange={setRegistry}
               options={registryOptions}
               placeholder="Registry"
+            />
+          </div>
+          <div className="w-36">
+            <Select
+              value={nodes}
+              onValueChange={setNodes}
+              options={nodeOptions}
+              placeholder="Nodes"
+            />
+          </div>
+          <div className="w-32">
+            <Select
+              value={tp}
+              onValueChange={setTp}
+              options={tpOptions}
+              placeholder="TP"
             />
           </div>
           <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-600 select-none hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
@@ -179,7 +264,6 @@ export function RecipesBrowser({
                       <th className="px-4 py-2">Name</th>
                       <th className="px-4 py-2">Model</th>
                       <th className="px-4 py-2">Nodes</th>
-                      <th className="px-4 py-2"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -215,21 +299,6 @@ export function RecipesBrowser({
                             {r.min_nodes}
                             {r.tp && r.tp !== "" && ` · tp=${r.tp}`}
                           </span>
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          {running.has(r.name) ? (
-                            <Button size="sm" variant="success" disabled>
-                              <Rocket size={12} />
-                              Running
-                            </Button>
-                          ) : (
-                            <Link href={`/launch?recipe=${encodeURIComponent(r.name)}`}>
-                              <Button size="sm" variant="success">
-                                <Rocket size={12} />
-                                Launch
-                              </Button>
-                            </Link>
-                          )}
                         </td>
                       </tr>
                     ))}

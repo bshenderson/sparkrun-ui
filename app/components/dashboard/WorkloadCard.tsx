@@ -1,17 +1,15 @@
 "use client";
-import { useState, useTransition } from "react";
-import { Gauge, MessageSquare, Square, ScrollText, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { ScrollText, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { Card, CardBody, CardHeader, CardTitle } from "@/app/components/ui/Card";
 import { Button } from "@/app/components/ui/Button";
-import { AlertDialog } from "@/app/components/ui/Dialog";
-import { toast } from "@/app/components/ui/Toast";
-import { rpc } from "@/lib/rpc/client";
 import { RecipeShowDialog } from "@/app/components/recipes/RecipeShowDialog";
 import { useWorkloadHealth } from "@/app/components/useWorkloadHealth";
 import type { Workload } from "@/lib/schemas";
 import type { RunningRecipeDisplay } from "@/lib/runningRecipes";
 import { parseWorkloadUptime } from "@/lib/workloadStatus";
+import { formatWorkloadTitle } from "@/lib/workloadTitle";
 
 export function WorkloadCard({
   workload,
@@ -20,26 +18,12 @@ export function WorkloadCard({
   workload: Workload;
   recipe?: RunningRecipeDisplay;
 }) {
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const [recipeOpen, setRecipeOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
   const health = useWorkloadHealth(workload.cluster_id);
 
-  const label = workload.meta.model || workload.meta.recipe || workload.cluster_id;
+  const label = formatWorkloadTitle(workload);
   const uptime = parseWorkloadUptime(workload.status);
   const recipeShowKey = recipe?.registeredName ?? workload.meta.recipe;
-
-  const handleStop = () => {
-    startTransition(async () => {
-      try {
-        await rpc.workloads.stop({ clusterId: workload.cluster_id });
-        toast.success("Stop requested", `${label} is shutting down`);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        toast.error("Stop failed", message);
-      }
-    });
-  };
 
   return (
     <>
@@ -93,61 +77,15 @@ export function WorkloadCard({
             </dd>
           </dl>
           <div className="flex justify-end gap-2 pt-2">
-            {workload.host && workload.meta.port && (
-              <Link href={`/chat?clusterId=${encodeURIComponent(workload.cluster_id)}`}>
-                <Button variant="ghost" size="sm">
-                  <MessageSquare size={14} />
-                  Chat
-                </Button>
-              </Link>
-            )}
             <Link href={`/logs/${workload.cluster_id}`}>
               <Button variant="ghost" size="sm">
                 <ScrollText size={14} />
                 Logs
               </Button>
             </Link>
-            <Link
-              href={buildBenchmarkHref(
-                recipe,
-                workload.meta.model,
-                extractServedModelName(workload.meta),
-                workload.meta.port,
-              )}
-            >
-              <Button variant="ghost" size="sm">
-                <Gauge size={14} />
-                Benchmark
-              </Button>
-            </Link>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => setConfirmOpen(true)}
-              disabled={isPending}
-            >
-              <Square size={14} />
-              {isPending ? "Stopping…" : "Stop"}
-            </Button>
           </div>
         </CardBody>
       </Card>
-      <AlertDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title="Stop this workload?"
-        description={
-          <>
-            <span className="block font-mono">{label}</span>
-            <span className="mt-2 block">
-              The container will be terminated on {workload.host ?? "the target host"}.
-            </span>
-          </>
-        }
-        confirmLabel="Stop"
-        destructive
-        onConfirm={handleStop}
-      />
       {recipe && recipeShowKey && (
         <RecipeShowDialog
           name={recipeShowKey}
@@ -159,37 +97,6 @@ export function WorkloadCard({
       )}
     </>
   );
-}
-
-function extractServedModelName(meta: Workload["meta"]): string | undefined {
-  const overrides = meta?.overrides as Record<string, unknown> | undefined;
-  const ov = overrides?.served_model_name;
-  if (typeof ov === "string" && ov) return ov;
-  const recipeState = meta?.recipe_state as Record<string, unknown> | undefined;
-  const applied = recipeState?._applied_overrides as Record<string, unknown> | undefined;
-  const ap = applied?.served_model_name;
-  if (typeof ap === "string" && ap) return ap;
-  const raw = recipeState?._raw as Record<string, unknown> | undefined;
-  const defaults = raw?.defaults as Record<string, unknown> | undefined;
-  const def = defaults?.served_model_name;
-  if (typeof def === "string" && def) return def;
-  return undefined;
-}
-
-function buildBenchmarkHref(
-  recipe: RunningRecipeDisplay | undefined,
-  model: string | undefined,
-  servedModelName: string | undefined,
-  port: number | undefined,
-): string {
-  const name = recipe?.registeredName ?? recipe?.label;
-  const params = new URLSearchParams();
-  if (name) params.set("recipe", name);
-  if (model) params.set("model", model);
-  if (servedModelName) params.set("servedModelName", servedModelName);
-  if (port) params.set("port", String(port));
-  params.set("skipRun", "1");
-  return `/benchmarks/new?${params.toString()}`;
 }
 
 function ReadyBadge({

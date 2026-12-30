@@ -1,5 +1,6 @@
 import { readDraftMeta } from "./draft";
 import type { RecipeListItem, Workload } from "./schemas";
+import { workloadHostLabel, workloadTensorParallel } from "./workloadTitle";
 
 export const DRAFT_RECIPE_PATH_RE = /sparkrun-ui-drafts\/(.+)\.yaml$/;
 
@@ -32,27 +33,62 @@ export function resolveRunningRecipeNameByFile(
   return recipes.find((r) => r.file === file)?.name ?? null;
 }
 
+export function resolveRunningRecipeNameByModel(
+  workload: Workload,
+  recipes: RecipeListItem[],
+): string | null {
+  const model = workload.meta.model?.trim();
+  if (!model) return null;
+  const tp = workloadTensorParallel(workload);
+  const byModel = recipes.filter((recipe) => recipe.model === model);
+  if (byModel.length === 0) return null;
+  const tpMatches = byModel.filter(
+    (recipe) =>
+      recipe.tp === null ||
+      recipe.tp === undefined ||
+      recipe.tp === "" ||
+      (tp !== undefined && String(recipe.tp) === String(tp)),
+  );
+  const candidates = tpMatches.length > 0 ? tpMatches : byModel;
+  const hosts = workloadHostLabel(workload)?.split("+").filter(Boolean) ?? [];
+  for (const host of hosts) {
+    const hostSpecific = candidates.find(
+      (recipe) =>
+        recipe.name.includes(`-${host}`) || recipe.file.endsWith(`-${host}`),
+    );
+    if (hostSpecific) return hostSpecific.name;
+  }
+  const shared = candidates.find(
+    (recipe) => recipe.name.includes("shared") || recipe.file.includes("shared"),
+  );
+  if (shared) return shared.name;
+  return candidates[0]?.name ?? null;
+}
+
 export async function resolveRunningRecipeName(
   workload: Workload,
   recipes: RecipeListItem[],
   readMeta: DraftMetaReader = readDraftMeta,
 ): Promise<string | null> {
   const recipePath = workload.meta?.recipe;
-  if (!recipePath) return null;
+  if (recipePath) {
+    const byPath = resolveRunningRecipeNameByPath(recipePath, recipes);
+    if (byPath) return byPath;
 
-  const byPath = resolveRunningRecipeNameByPath(recipePath, recipes);
-  if (byPath) return byPath;
+    const draftId = extractDraftId(recipePath);
+    if (draftId) {
+      const meta = await readMeta(draftId);
+      if (meta?.recipeName) return meta.recipeName;
+    }
 
-  const draftId = extractDraftId(recipePath);
-  if (draftId) {
-    const meta = await readMeta(draftId);
-    if (meta?.recipeName) return meta.recipeName;
+    const rawName = getRecipeStateRawName(workload.meta?.recipe_state);
+    if (rawName) {
+      const byFile = resolveRunningRecipeNameByFile(rawName, recipes);
+      if (byFile) return byFile;
+    }
   }
 
-  const rawName = getRecipeStateRawName(workload.meta?.recipe_state);
-  if (rawName) return resolveRunningRecipeNameByFile(rawName, recipes);
-
-  return null;
+  return resolveRunningRecipeNameByModel(workload, recipes);
 }
 
 export async function collectRunningRecipeNames(

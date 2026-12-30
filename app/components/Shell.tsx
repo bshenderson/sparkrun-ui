@@ -16,7 +16,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               href="/"
               className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100"
             >
-              <Image src="/logo.svg" alt="" width={20} height={20} priority />
+              <Image src="/sparkrun/logo.svg" alt="" width={20} height={20} priority />
               sparkrun
             </Link>
             <HeaderStats />

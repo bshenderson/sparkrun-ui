@@ -16,8 +16,10 @@ const handler = new RPCHandler(router, {
 });
 
 async function handle(request: Request): Promise<Response> {
+  const pathname = new URL(request.url).pathname;
+  const prefix = pathname.startsWith("/sparkrun/rpc") ? "/sparkrun/rpc" : "/rpc";
   const { response } = await handler.handle(request, {
-    prefix: "/rpc",
+    prefix,
     context: {},
   });
   return response ?? new Response("Not found", { status: 404 });

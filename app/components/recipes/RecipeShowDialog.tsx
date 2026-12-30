@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Loader2, Rocket } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Dialog } from "@/app/components/ui/Dialog";
 import { Button } from "@/app/components/ui/Button";
 import { Badge } from "@/app/components/ui/Badge";
@@ -16,7 +15,6 @@ export function RecipeShowDialog({
   open,
   onOpenChange,
   running = false,
-  showLaunch = true,
 }: {
   name: string;
   /** Optional display title (defaults to `name`). Useful when `name` is a file path. */
@@ -82,16 +80,7 @@ export function RecipeShowDialog({
               </Button>
             }
           />
-          {running ? (
-            <Badge tone="green">already running</Badge>
-          ) : showLaunch ? (
-            <Link href={`/launch?recipe=${encodeURIComponent(name)}`}>
-              <Button variant="primary">
-                <Rocket size={14} />
-                Launch
-              </Button>
-            </Link>
-          ) : null}
+          {running ? <Badge tone="green">already running</Badge> : null}
         </Dialog.Footer>
       </Dialog.Content>
     </Dialog>

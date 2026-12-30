@@ -25,12 +25,13 @@ const WorkloadMetaSchema = z
     model: z.string().optional(),
     overrides: z.record(z.string(), z.unknown()).default({}),
     port: z.number().int().optional(),
+    tensor_parallel: z.union([z.number(), z.string()]).nullable().optional(),
     recipe: z.string().optional(),
     recipe_state: z.record(z.string(), z.unknown()).optional(),
   })
   .loose();
 
-export const WorkloadSchema = z.object({
+const WorkloadRawSchema = z.object({
   cluster_id: z.string(),
   host: z.string().optional(),
   status: z.string().optional(),
@@ -38,6 +39,16 @@ export const WorkloadSchema = z.object({
   label: z.string().optional(),
   meta: WorkloadMetaSchema.default(() => ({ overrides: {} })),
 });
+
+export const WorkloadSchema = z.preprocess((value) => {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    if (row.cluster_id === undefined && typeof row.workload_id === "string") {
+      return { ...row, cluster_id: row.workload_id };
+    }
+  }
+  return value;
+}, WorkloadRawSchema);
 export type Workload = z.infer<typeof WorkloadSchema>;
 
 export const ClusterStatusSchema = z.object({

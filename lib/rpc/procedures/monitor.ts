@@ -29,6 +29,19 @@ const TickSchema = z.object({
   hosts: z.record(z.string(), HostMetricsSchema),
 });
 
+const ModernHostSchema = z
+  .object({
+    host: z.string().optional(),
+    error: z.unknown().optional(),
+    sample: HostMetricsSchema.optional(),
+  })
+  .loose();
+
+const ModernTickSchema = z.object({
+  timestamp: z.number(),
+  hosts: z.array(ModernHostSchema),
+});
+
 export const stream = os
   .input(
     z
@@ -44,8 +57,20 @@ export const stream = os
     const args = ["cluster", "monitor", "--json", "--interval", String(input?.intervalSec ?? 2)];
     if (input?.cluster) args.push("--cluster", input.cluster);
     else if (input?.hosts?.length) args.push("--hosts", input.hosts.join(","));
-    for await (const obj of streamSparkrunNdjson<z.infer<typeof TickSchema>>(args, { signal })) {
+    for await (const obj of streamSparkrunNdjson<unknown>(args, { signal })) {
       if (signal?.aborted) break;
-      yield obj;
+      const modern = ModernTickSchema.safeParse(obj);
+      if (modern.success) {
+        const hosts: Record<string, z.infer<typeof HostMetricsSchema>> = {};
+        for (const item of modern.data.hosts) {
+          const sample = item.sample ?? {};
+          const key = item.host || sample.hostname || "unknown";
+          hosts[key] = { ...sample, ...(sample.hostname ? {} : { hostname: key }) };
+        }
+        yield { timestamp: modern.data.timestamp, hosts };
+        continue;
+      }
+      const legacy = TickSchema.safeParse(obj);
+      if (legacy.success) yield legacy.data;
     }
   });

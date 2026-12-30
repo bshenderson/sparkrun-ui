@@ -1,4 +1,5 @@
 import { os, ORPCError, eventIterator } from "@orpc/server";
+import { readOnlyForbidden } from "@/lib/readonly";
 import { z } from "zod";
 import {
   runSparkrun,
@@ -84,55 +85,8 @@ export const run = os
     }),
   )
   .output(z.object({ id: z.string() }))
-  .handler(async ({ input }) => {
-    const args = ["benchmark", "run", input.recipe];
-    if (input.cluster) args.push("--cluster", input.cluster);
-    else if (input.hosts?.length) args.push("--hosts", input.hosts.join(","));
-    if (input.tp) args.push("--tp", String(input.tp));
-    if (input.profile) args.push("--profile", input.profile);
-    if (input.framework) args.push("--framework", input.framework);
-    if (input.skipRun) args.push("--skip-run");
-    if (input.concurrency?.length) {
-      args.push("-b", `concurrency=${input.concurrency.join(",")}`);
-    }
-    if (input.pp?.length) {
-      args.push("-b", `pp=${input.pp.join(",")}`);
-    }
-    if (input.tg?.length) {
-      args.push("-b", `tg=${input.tg.join(",")}`);
-    }
-    if (input.depth?.length) {
-      args.push("-b", `depth=${input.depth.join(",")}`);
-    }
-    if (input.servedModelName) {
-      // Force the API model identifier llama-benchy sends in requests. Recipes
-      // can rename the served model via --served-model-name, which makes the
-      // recipe's `model:` field (the HF id) a 404 against the live endpoint.
-      args.push("-b", `served_model_name=${input.servedModelName}`);
-    }
-    if (input.port) {
-      // The benchmark client targets recipe.port by default. When the running
-      // workload was launched with a port override, the recipe's port is wrong
-      // and llama-benchy gets connection refused. Pass the actual port through.
-      args.push("--port", String(input.port));
-    }
-    // Always start fresh: sparkrun otherwise prompts "Resume? [Y/n]" when
-    // it finds incomplete state from a prior failed run, which hangs the
-    // non-interactive child process.
-    args.push("--fresh");
-    if (args.length === 3) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Must specify at least cluster, hosts, or profile",
-      });
-    }
-    try {
-      const { id } = await startBenchmark(args);
-      return { id };
-    } catch (err) {
-      throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message: err instanceof Error ? err.message : "Failed to start benchmark",
-      });
-    }
+  .handler(async () => {
+    readOnlyForbidden();
   });
 
 const WatchEventSchema = z.discriminatedUnion("type", [
