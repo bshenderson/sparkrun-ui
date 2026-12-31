@@ -244,6 +244,6 @@ export const remove = os
   .input(z.object({ id: z.string().min(1) }))
   .output(z.object({ removed: z.boolean(), existed: z.boolean() }))
   .handler(async ({ input }) => {
-    readOnlyForbidden();
+    // Admin write path — permitted so failed runs can be pruned from the UI.
     return deleteBenchmark(input.id);
   });

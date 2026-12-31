@@ -188,7 +188,11 @@ export default function ControlPage() {
     }))
     .filter((group) => group.recipes.length > 0);
   const capacity = data?.state?.capacity;
-  const running = data?.jobs?.find((job) => job.state === "running") ?? null;
+  const runningRecipes = new Set(
+    (data?.jobs ?? [])
+      .filter((job) => job.state === "running")
+      .map((job) => job.recipe),
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -275,14 +279,14 @@ export default function ControlPage() {
                 {group.recipes.map((recipe) => (
                   <div
                     key={recipe}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950/60"
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 ${runningRecipes.has(recipe) ? "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/40" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60"}`}
                   >
                     <span className="font-mono text-xs break-all">{recipe}</span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void runAction("start", recipe)}
-                        disabled={pending !== null || running !== null}
+                        disabled={pending !== null || runningRecipes.has(recipe)}
                         className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
                       >
                         <Play size={13} /> Start
@@ -290,7 +294,7 @@ export default function ControlPage() {
                       <button
                         type="button"
                         onClick={() => void runAction("stop", recipe)}
-                        disabled={pending !== null || running !== null}
+                        disabled={pending !== null || !runningRecipes.has(recipe)}
                         className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
                       >
                         <Square size={12} /> Stop
@@ -392,7 +396,7 @@ export default function ControlPage() {
                             <button
                               type="button"
                               onClick={() => void runAction("start", entry.name)}
-                              disabled={pending !== null || running !== null}
+                              disabled={pending !== null || runningRecipes.size > 0}
                               className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
                             >
                               <Play size={13} /> Start
@@ -400,7 +404,7 @@ export default function ControlPage() {
                             <button
                               type="button"
                               onClick={() => void runAction("stop", entry.name)}
-                              disabled={pending !== null || running !== null}
+                              disabled={pending !== null || runningRecipes.size > 0}
                               className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
                             >
                               <Square size={12} /> Stop
