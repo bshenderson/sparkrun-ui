@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ALLOWED_ACTIONS,
   ALLOWED_RECIPES,
+  SPARK_HOSTS,
   VALIDATED_RECIPE_GROUPS,
   ControlError,
   isAdminGroups,
+  actionTimeoutMs,
   planSparkyCommand,
 } from "../lib/sparky-control.mjs";
 
@@ -114,4 +117,118 @@ test("only the homelab-admins group is an admin header", () => {
   assert.equal(isAdminGroups("homelab-operators, homelab-admins"), true);
   assert.equal(isAdminGroups("homelab-operators"), false);
   assert.equal(isAdminGroups(null), false);
+});
+
+// --- GXTD-1088: reservation & run-mode ops (spec §5A/§6.1/§7) ----------------
+
+test("control action surface includes the reservation ops", () => {
+  assert.deepEqual(SPARK_HOSTS, ["jabber1", "jabber2"]);
+  for (const action of ["start", "stop", "status", "reserve", "unreserve", "reconcile", "evict"]) {
+    assert.ok(ALLOWED_ACTIONS.includes(action), `missing action ${action}`);
+  }
+});
+
+test("reserve planning builds the bounded sparky-mode command", () => {
+  const full = planSparkyCommand({
+    action: "reserve",
+    host: "jabber2",
+    reason: "jupyter analytics session",
+    for: "4h",
+    by: "barry",
+  });
+  assert.deepEqual(full.args.slice(-8), [
+    "reserve",
+    "jabber2",
+    "--reason",
+    "jupyter analytics session",
+    "--for",
+    "4h",
+    "--by",
+    "barry",
+  ]);
+  assert.equal(full.args[0], "ssh");
+
+  const minimal = planSparkyCommand({ action: "reserve", host: "jabber1", reason: "ops window" });
+  assert.deepEqual(minimal.args.slice(-4), [
+    "reserve",
+    "jabber1",
+    "--reason",
+    "ops window",
+  ]);
+});
+
+test("unreserve is total with or without a host scope", () => {
+  const scoped = planSparkyCommand({ action: "unreserve", host: "jabber2" });
+  assert.deepEqual(scoped.args.slice(-2), ["unreserve", "jabber2"]);
+  const all = planSparkyCommand({ action: "unreserve" });
+  assert.deepEqual(all.args.slice(-1), ["unreserve"]);
+  assert.throws(
+    () => planSparkyCommand({ action: "unreserve", host: "jabber9" }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+});
+
+test("reconcile is a global machine-executed op", () => {
+  const plan = planSparkyCommand({ action: "reconcile" });
+  assert.deepEqual(plan.args.slice(-1), ["reconcile"]);
+  assert.equal(plan.host, null);
+  // reconcile-all takes no scope — host or any extra field is rejected.
+  assert.throws(
+    () => planSparkyCommand({ action: "reconcile", host: "jabber1" }),
+    (err) => err instanceof ControlError && err.status === 400 && err.code === "invalid_request",
+  );
+});
+
+test("evict dispatches to sparky-mode with host + target and requires confirmation", () => {
+  const plan = planSparkyCommand({
+    action: "evict",
+    host: "jabber1",
+    target: "h48-v54-shared-v1",
+    confirm: true,
+  });
+  assert.deepEqual(plan.args.slice(-3), ["evict", "jabber1", "h48-v54-shared-v1"]);
+  assert.throws(
+    () => planSparkyCommand({ action: "evict", host: "jabber1", target: "x" }),
+    (err) => err instanceof ControlError && err.code === "confirm_required",
+  );
+  assert.throws(
+    () =>
+      planSparkyCommand({ action: "evict", host: "jabber1", target: "--force", confirm: true }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+  assert.throws(
+    () => planSparkyCommand({ action: "evict", host: "nowhere", target: "x", confirm: true }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+});
+
+test("reserve validates its fields", () => {
+  assert.throws(
+    () => planSparkyCommand({ action: "reserve", host: "jabber3", reason: "x" }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+  assert.throws(
+    () => planSparkyCommand({ action: "reserve", host: "jabber1" }),
+    (err) => err instanceof ControlError && err.message.includes("reason"),
+  );
+  assert.throws(
+    () => planSparkyCommand({ action: "reserve", host: "jabber1", reason: "x", for: "4x" }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+  assert.throws(
+    () => planSparkyCommand({ action: "reserve", host: "jabber1", reason: "x", for: "4h", by: "b@d#y\n" }),
+    (err) => err instanceof ControlError && err.status === 400,
+  );
+  assert.throws(
+    () => planSparkyCommand({ action: "reserve", host: "jabber1", reason: "x" , container: "c1" }),
+    (err) => err instanceof ControlError && err.code === "invalid_request",
+  );
+});
+
+test("action timeouts bound each control op", () => {
+  assert.equal(actionTimeoutMs("start"), 1_800_000);
+  assert.equal(actionTimeoutMs("evict"), 1_800_000);
+  for (const action of ["stop", "status", "reserve", "unreserve", "reconcile"]) {
+    assert.equal(actionTimeoutMs(action), 660_000);
+  }
 });

@@ -6,6 +6,7 @@ import {
   ALLOWED_RECIPES,
   VALIDATED_RECIPE_GROUPS,
   ControlError,
+  actionTimeoutMs,
   isAdminGroups,
   planSparkyCommand,
 } from "@/lib/sparky-control.mjs";
@@ -269,7 +270,13 @@ export async function POST(request: Request) {
     const job: Job = {
       id: randomUUID().slice(0, 8),
       action: plan.action,
-      recipe: plan.recipe,
+      // GXTD-1088: host-scoped ops (reserve/unreserve/evict) carry no recipe —
+      // surface the host (and evict target) in the recent-jobs row instead.
+      recipe:
+        plan.recipe ??
+        (plan.action === "evict"
+          ? `${plan.host} / ${plan.target}`
+          : plan.host),
       state: "running",
       started_at: new Date().toISOString(),
       finished_at: null,
@@ -284,7 +291,8 @@ export async function POST(request: Request) {
       jobs.delete(oldest);
     }
 
-    const timeoutMs = plan.action === "start" ? 1_800_000 : 660_000;
+    // GXTD-1088: per-action timeouts (start/evict may drain GPU memory).
+    const timeoutMs = actionTimeoutMs(plan.action);
     const isEvalRecipe = plan.recipe !== null && names.includes(plan.recipe);
     void runSparky(plan.args, timeoutMs).then((result) => {
       job.state = result.error === null ? "succeeded" : "failed";
