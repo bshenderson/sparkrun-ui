@@ -22,22 +22,25 @@ type ReservationView = {
   host: string;
   reason: string;
   set_by: string;
-  since: string;
+  since?: string;
   expires_at: string;
-  status: "active" | "expired";
-  consistent_with_live_state: boolean;
-  discrepancy_note: string | null;
+  status: string; // active | expired
+  consistent_with_live_state?: boolean;
+  discrepancy_note?: string | null;
 };
 
 type Capacity = {
   mode?: string;
   run_mode?: string; // derived: tp2 | dual_tp1 | split | idle
   worker_limit?: number;
+  release_cap?: number;
   models?: string[];
+  generated_at?: string;
   timestamp?: string;
   sparks?: Record<string, { containers?: number; error?: string | null }>;
   occupancy?: Record<string, Occupant[] | string>; // string form: "error: <msg>"
   reservations?: ReservationView[];
+  self_heal?: boolean;
 };
 
 const RUN_MODE_LABELS: Record<string, string> = {
@@ -326,14 +329,21 @@ export default function ControlPage() {
                 {RUN_MODE_LABELS[capacity.run_mode] ?? capacity.run_mode}
               </Badge>
             )}
-            <Badge tone={capacity?.mode === "loading" ? "amber" : "sky"}>
-              mode {capacity?.mode ?? "unknown"}
-            </Badge>
+            {capacity?.mode ? (
+              <Badge tone={capacity.mode === "loading" ? "amber" : "sky"}>
+                mode {capacity.mode}
+              </Badge>
+            ) : null}
             {capacity?.worker_limit !== undefined && (
               <Badge tone="neutral">worker limit {capacity.worker_limit}</Badge>
             )}
+            {capacity?.release_cap !== undefined && (
+              <Badge tone="neutral">release cap {capacity.release_cap}</Badge>
+            )}
             <span className="ml-auto font-mono text-xs text-zinc-500">
-              {capacity?.timestamp ? `updated ${capacity.timestamp}` : "no poll data"}
+              {capacity?.generated_at ?? capacity?.timestamp
+                ? `updated ${capacity?.generated_at ?? capacity?.timestamp}`
+                : "no poll data"}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -345,7 +355,7 @@ export default function ControlPage() {
             </div>
             <div>
               <div className="text-xs text-zinc-500">Last capacity update</div>
-              <div className="mt-1 font-mono text-xs">{capacity?.timestamp ?? "—"}</div>
+              <div className="mt-1 font-mono text-xs">{capacity?.generated_at ?? capacity?.timestamp ?? "—"}</div>
             </div>
           </div>
 
@@ -454,7 +464,7 @@ export default function ControlPage() {
                     {r.set_by ? <span className="text-zinc-500"> · by {r.set_by}</span> : null}
                   </span>
                   <span className="text-zinc-500">expires {fmtTime(r.expires_at)}</span>
-                  {!r.consistent_with_live_state && (
+                  {r.consistent_with_live_state === false && (
                     <span className="text-amber-700 dark:text-amber-300">
                       ⚠ {r.discrepancy_note ?? "reservation does not match live state"}
                     </span>
