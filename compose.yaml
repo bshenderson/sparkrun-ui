@@ -22,7 +22,11 @@ services:
       PORT: "5678"
       HOME: /home/app
       HOST_USER: barry
-      SPARKRUN_BIN: /usr/local/bin/sparkrun-readonly
+      # Full-on deployment (not the read-only upstream-test holdover): real
+      # sparkrun binary so control start/stop/benchmarks actually execute, plus
+      # the eval recipe collection pointed at for /benchmarks and the eval lane.
+      SPARKRUN_BIN: /usr/local/bin/sparkrun
+      SPARKRUN_REGISTRY_PATH: /usr/local/share/git/repos/sparkrun-recipes
     volumes:
       - /home/barry/.local/bin/sparkrun:/usr/local/bin/sparkrun:ro
       - ./sparkrun-readonly:/usr/local/bin/sparkrun-readonly:ro
@@ -31,6 +35,8 @@ services:
       - /home/barry/.config/sparkrun:/home/app/.config/sparkrun
       - /home/barry/.cache/sparkrun:/home/app/.cache/sparkrun
       - /home/barry/.cache/huggingface:/home/app/.cache/huggingface:ro
+      # Eval recipe collection (git repo). RW so eval promote/mark/commit work.
+      - /usr/local/share/git/repos/sparkrun-recipes:/usr/local/share/git/repos/sparkrun-recipes
     tmpfs:
       - /tmp:size=64m,mode=1777
     healthcheck:
