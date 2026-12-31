@@ -52,6 +52,7 @@ type ApiResponse = {
   allowed_recipes?: string[];
   recipe_groups?: RecipeGroup[];
   allowed_actions?: string[];
+  running_recipes?: string[];
 };
 
 const DEFAULT_GROUPS: RecipeGroup[] = [
@@ -188,11 +189,16 @@ export default function ControlPage() {
     }))
     .filter((group) => group.recipes.length > 0);
   const capacity = data?.state?.capacity;
-  const runningRecipes = new Set(
-    (data?.jobs ?? [])
-      .filter((job) => job.state === "running")
-      .map((job) => job.recipe),
-  );
+  // Running state comes from BOTH transient control-page jobs AND real cluster state —
+  // recipes whose model is actually up on a host (route's running_recipes). This keeps the
+  // row emphasis + Start/Stop enablement correct even for workloads deployed via
+  // systemd/host rather than a tracked control-page start.
+  const runningRecipes = new Set<string>([
+    ...(data?.jobs ?? [])
+      .filter((job) => job.state === "running" && job.recipe)
+      .map((job) => job.recipe as string),
+    ...(data?.running_recipes ?? []),
+  ]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -281,7 +287,15 @@ export default function ControlPage() {
                     key={recipe}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 ${runningRecipes.has(recipe) ? "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/40" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60"}`}
                   >
-                    <span className="font-mono text-xs break-all">{recipe}</span>
+                    <span className="flex items-center gap-1.5 font-mono text-xs break-all">
+                      {runningRecipes.has(recipe) && (
+                        <span
+                          title="Running"
+                          className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500 shadow-[0_0_6px] shadow-emerald-400/70"
+                        />
+                      )}
+                      {recipe}
+                    </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"

@@ -56,9 +56,9 @@ Dialog.Content = function DialogContent({
   return (
     <BaseDialog.Portal>
       <BaseDialog.Backdrop className={backdropCls} />
-      <BaseDialog.Popup className={cn(popupCls, sizes[size], className)}>
+      <BaseDialog.Popup className={cn(popupCls, sizes[size], "flex max-h-[85vh] flex-col", className)}>
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
             <div className="flex flex-col gap-1">
               {title && (
                 <BaseDialog.Title className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
@@ -76,7 +76,7 @@ Dialog.Content = function DialogContent({
             </BaseDialog.Close>
           </div>
         )}
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </BaseDialog.Popup>
     </BaseDialog.Portal>
   );

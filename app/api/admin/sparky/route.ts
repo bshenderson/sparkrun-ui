@@ -45,6 +45,47 @@ function trimOutput(value: string): string {
   return value.length > 20000 ? value.slice(-20000) : value;
 }
 
+/** Recipe → model map for validated/known recipes whose model isn't always present in the
+ * eval collection (mirrors sparky-mode's KNOWN_MODELS). Used to attribute a live running
+ * model back to a control-page recipe so real cluster state drives emphasis + Start/Stop. */
+const KNOWN_RECIPE_MODELS: Record<string, string> = {
+  "qwen38-flash-next-tp1": "myllmbox/Qwen3.8-Flash-Next-hibrid48",
+  "h48-v54-shared-v1": "myllmbox/Qwen3.8-Flash-Next-hibrid48",
+  "qwen38-flash-next-h48-v54-jabber2-tp1": "myllmbox/Qwen3.8-Flash-Next-hibrid48",
+  "qwen38-flash-next-tp2": "local-inference-lab/Qwen3.8-Flash-Next-NVFP4",
+  "minimax-m25-tp2": "cyankiwi/MiniMax-M2.5-AWQ-4bit",
+  "gemma4-26b-tp2": "nvidia/Gemma-4-26B-A4B-NVFP4",
+  "nemotron35-bolt-tp1": "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB",
+};
+
+function recipeModelOf(name: string, entries: EvalRecipeEntry[]): string | undefined {
+  return entries.find((entry) => entry.name === name)?.model ?? KNOWN_RECIPE_MODELS[name];
+}
+
+/** Best-effort map of currently-running models (capacity file / per-host state) back to
+ * recipe names. Feeds control-page running emphasis + Start/Stop enablement from real
+ * cluster state, not just transient control-page jobs. */
+function readRunningRecipes(sparkyState: Record<string, any> | null, entries: EvalRecipeEntry[]): string[] {
+  const runningModels = new Set<string>();
+  for (const model of sparkyState?.capacity?.models ?? []) runningModels.add(String(model));
+  // Belt-and-suspenders: also pick up per-host served models when present in solo_entries.
+  for (const host of ["jabber1", "jabber2"]) {
+    const list = Array.isArray(sparkyState?.[host]?.solo_entries) ? sparkyState[host].solo_entries : [];
+    for (const entry of list as any[]) {
+      const model = String(entry?.served_model_name ?? entry?.meta?.model ?? "");
+      if (model) runningModels.add(model);
+    }
+  }
+  if (runningModels.size === 0) return [];
+  const names = new Set<string>([...ALLOWED_RECIPES, ...entries.map((entry) => entry.name), ...Object.keys(KNOWN_RECIPE_MODELS)]);
+  const out: string[] = [];
+  for (const name of names) {
+    const model = recipeModelOf(name, entries);
+    if (model && runningModels.has(model)) out.push(name);
+  }
+  return [...new Set(out)];
+}
+
 function adminDenied(groups: string | null): NextResponse | null {
   if (!isAdminGroups(groups)) {
     return NextResponse.json({ ok: false, error: "homelab-admins group required" }, { status: 403 });
@@ -157,13 +198,16 @@ export async function GET(request: Request) {
   const denied = adminDenied(request.headers.get("x-authentik-groups"));
   if (denied) return denied;
   const status = await readStatus();
-  const { groups, names } = mergeEvalGroups(await loadEvalEntries());
+  const entries = await loadEvalEntries();
+  const { groups, names } = mergeEvalGroups(entries);
+  const running_recipes = readRunningRecipes(status.state ?? {}, entries);
   return NextResponse.json({
     ...status,
     allowed_recipes: [...ALLOWED_RECIPES, ...names],
     recipe_groups: groups,
     allowed_actions: ALLOWED_ACTIONS,
     jobs: recentJobs(),
+    running_recipes,
   });
 }
 
