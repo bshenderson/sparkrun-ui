@@ -64,8 +64,16 @@ function recipeModelOf(name: string, entries: EvalRecipeEntry[]): string | undef
 
 /** Best-effort map of currently-running models (capacity file / per-host state) back to
  * recipe names. Feeds control-page running emphasis + Start/Stop enablement from real
- * cluster state, not just transient control-page jobs. */
+ * cluster state, not just transient control-page jobs.
+ *
+ * Prefers the precise `running_recipes` list emitted by sparky-mode's status, which resolves
+ * each live workload to its actual recipe (per-workload identity first) and avoids flagging
+ * every recipe that merely shares a model with one that is up. Falls back to local model-name
+ * matching only when that field is absent. */
 function readRunningRecipes(sparkyState: Record<string, any> | null, entries: EvalRecipeEntry[]): string[] {
+  const precise = Array.isArray(sparkyState?.running_recipes) ? sparkyState.running_recipes : [];
+  if (precise.length > 0) return [...new Set(precise.map((name) => String(name)))];
+  // Fallback: model-name matching, used only when sparky-mode did not emit running_recipes.
   const runningModels = new Set<string>();
   for (const model of sparkyState?.capacity?.models ?? []) runningModels.add(String(model));
   // Belt-and-suspenders: also pick up per-host served models when present in solo_entries.
