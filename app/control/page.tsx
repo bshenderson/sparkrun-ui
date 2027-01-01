@@ -99,6 +99,8 @@ type ApiResponse = {
   jobs?: Job[];
   allowed_recipes?: string[];
   recipe_groups?: RecipeGroup[];
+  recipe_labels?: Record<string, string>;
+  host_model_labels?: Record<string, Record<string, string>>;
   allowed_actions?: string[];
   running_recipes?: string[];
   placements?: Record<string, {
@@ -290,6 +292,13 @@ export default function ControlPage() {
     }))
     .filter((group) => group.recipes.length > 0);
   const capacity = data?.state?.capacity;
+  // Standardized nomenclature supplied by the generated SparkRun catalog via
+  // sparky-mode status; raw recipe ids remain the action keys.
+  const recipeLabels: Record<string, string> =
+    (data?.recipe_labels as Record<string, string> | undefined) ??
+    ((data?.state as unknown as { recipe_labels?: Record<string, string> } | null | undefined)?.recipe_labels ?? {});
+  const hostModelLabels = (data?.host_model_labels as Record<string, Record<string, string>> | undefined) ??
+    ((data?.state as unknown as { host_model_labels?: Record<string, Record<string, string>> } | null | undefined)?.host_model_labels ?? {});
   // Running state comes from BOTH transient control-page jobs AND real cluster state —
   // recipes whose model is actually up on a host (route's running_recipes). This keeps the
   // row emphasis + Start/Stop enablement correct even for workloads deployed via
@@ -371,7 +380,9 @@ export default function ControlPage() {
             <div>
               <div className="text-xs text-zinc-500">Models served (jabber1:8000)</div>
               <div className="mt-1 break-words font-mono text-xs">
-                {capacity?.models?.length ? capacity.models.join(", ") : "—"}
+                {capacity?.models?.length
+                  ? capacity.models.map((model) => hostModelLabels.jabber1?.[model] ?? model).join(", ")
+                  : "—"}
               </div>
             </div>
             <div>
@@ -661,14 +672,14 @@ export default function ControlPage() {
                     key={recipe}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 ${runningRecipes.has(recipe) ? "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/40" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950/60"}`}
                   >
-                    <span className="flex items-center gap-1.5 font-mono text-xs break-all">
+                    <span className="flex items-center gap-1.5 font-mono text-xs break-all" title={recipe}>
                       {runningRecipes.has(recipe) && (
                         <span
                           title="Running"
                           className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500 shadow-[0_0_6px] shadow-emerald-400/70"
                         />
                       )}
-                      {recipe}
+                      {recipeLabels[recipe] ?? recipe}
                       {placementByRecipe.get(recipe) && (
                         <span
                           title={`placement ${placementByRecipe.get(recipe)?.placement_key ?? ""}: ${placementByRecipe.get(recipe)?.reason ?? ""}${placementByRecipe.get(recipe)?.owner ? ` (owner ${placementByRecipe.get(recipe)?.owner})` : ""}`}
@@ -777,7 +788,7 @@ export default function ControlPage() {
                         >
                           <div className="flex min-w-0 flex-col gap-1">
                             <span className="break-all font-mono text-xs" title={entry.name}>
-                              {entry.name}
+                              {recipeLabels[entry.name] ?? entry.name}
                             </span>
                             <div className="flex flex-wrap items-center gap-1">
                               <Badge tone={entry.surface === "tp2" ? "sky" : "purple"}>
