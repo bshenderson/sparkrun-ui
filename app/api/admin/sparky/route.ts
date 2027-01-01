@@ -42,8 +42,8 @@ const jobs = globalJobs.__sparkyControlJobs ?? (globalJobs.__sparkyControlJobs =
 
 type Group = { label: string; recipes: string[] };
 
-function trimOutput(value: string): string {
-  return value.length > 20000 ? value.slice(-20000) : value;
+function trimOutput(value: string, max = 20000): string {
+  return value.length > max ? value.slice(-max) : value;
 }
 
 /** Recipe → model map for validated/known recipes whose model isn't always present in the
@@ -102,7 +102,11 @@ function adminDenied(groups: string | null): NextResponse | null {
   return null;
 }
 
-function runSparky(args: string[], timeoutMs: number): Promise<{ code: number | null; output: string; error: string | null }> {
+function runSparky(
+  args: string[],
+  timeoutMs: number,
+  maxOutput = 20000,
+): Promise<{ code: number | null; output: string; error: string | null }> {
   return new Promise((resolve) => {
     let output = "";
     let settled = false;
@@ -120,10 +124,10 @@ function runSparky(args: string[], timeoutMs: number): Promise<{ code: number | 
       kill.unref();
     }, timeoutMs);
     child.stdout?.on("data", (chunk) => {
-      output = trimOutput(output + String(chunk));
+      output = trimOutput(output + String(chunk), maxOutput);
     });
     child.stderr?.on("data", (chunk) => {
-      output = trimOutput(output + String(chunk));
+      output = trimOutput(output + String(chunk), maxOutput);
     });
     child.on("error", (error) => {
       finish({ code: null, output, error: error.message });
@@ -136,7 +140,9 @@ function runSparky(args: string[], timeoutMs: number): Promise<{ code: number | 
 
 async function readStatus() {
   const plan = planSparkyCommand({ action: "status" });
-  const result = await runSparky(plan.args, 90_000);
+  // status is one JSON document and grows with every placement/recipe;
+  // keep the whole thing so JSON.parse does not fail on a tail slice.
+  const result = await runSparky(plan.args, 90_000, 2_000_000);
   let state: unknown = null;
   try {
     state = JSON.parse(result.output);
