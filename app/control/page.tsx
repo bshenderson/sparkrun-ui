@@ -101,6 +101,10 @@ type ApiResponse = {
   recipe_groups?: RecipeGroup[];
   allowed_actions?: string[];
   running_recipes?: string[];
+  placements?: Record<string, {
+    placement_key?: string; recipe?: string; host?: string; state?: string;
+    reason?: string; owner?: string; instance?: string | null; adapter_port?: number | null;
+  }>;
 };
 
 const DEFAULT_GROUPS: RecipeGroup[] = [
@@ -122,6 +126,15 @@ const DEFAULT_GROUPS: RecipeGroup[] = [
     recipes: ["nemotron35-bolt-tp1", "qwen38-flash-next-h48-v54-jabber2-tp1"],
   },
 ];
+
+function placementBadgeClass(state?: string): string {
+  if (state === "ready") return "border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300";
+  if (state === "loading" || state === "draining" || state === "restoring")
+    return "border-amber-300 text-amber-700 dark:border-amber-800 dark:text-amber-300";
+  if (state === "failed" || state === "unknown")
+    return "border-red-300 text-red-700 dark:border-red-900 dark:text-red-300";
+  return "border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300";
+}
 
 export default function ControlPage() {
   const [data, setData] = useState<ApiResponse | null>(null);
@@ -287,6 +300,14 @@ export default function ControlPage() {
       .map((job) => job.recipe as string),
     ...(data?.running_recipes ?? []),
   ]);
+  // HL3-5 — observed placement state for enrolled SparkRun recipes (single owner:
+  // sparky-mode). Shown beside each recipe so both UIs converge on the same state.
+  type PlacementRow = NonNullable<ApiResponse["placements"]>[string];
+  const statePlacements = (data?.state as unknown as { placements?: Record<string, PlacementRow> } | null | undefined)?.placements;
+  const placementByRecipe = new Map<string, PlacementRow>();
+  for (const row of Object.values(data?.placements ?? statePlacements ?? {}) as PlacementRow[]) {
+    if (row && typeof row === "object" && row.recipe) placementByRecipe.set(row.recipe, row);
+  }
   // GXTD-1088 — derived fleet view per OccupancyView.
   const activeReservations = (capacity?.reservations ?? []).filter((r) => r.status !== "expired");
   const reservedHosts = new Set(activeReservations.map((r) => r.host));
@@ -648,12 +669,20 @@ export default function ControlPage() {
                         />
                       )}
                       {recipe}
+                      {placementByRecipe.get(recipe) && (
+                        <span
+                          title={`placement ${placementByRecipe.get(recipe)?.placement_key ?? ""}: ${placementByRecipe.get(recipe)?.reason ?? ""}${placementByRecipe.get(recipe)?.owner ? ` (owner ${placementByRecipe.get(recipe)?.owner})` : ""}`}
+                          className={`rounded-full border px-1.5 py-0.5 font-mono text-[10px] ${placementBadgeClass(placementByRecipe.get(recipe)?.state)}`}
+                        >
+                          {placementByRecipe.get(recipe)?.state}
+                        </span>
+                      )}
                     </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void runAction("start", recipe)}
-                        disabled={pending !== null || runningRecipes.has(recipe)}
+                        disabled={pending !== null || runningRecipes.has(recipe) || ["loading", "draining", "restoring"].includes(placementByRecipe.get(recipe)?.state ?? "")}
                         className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
                       >
                         <Play size={13} /> Start
@@ -661,7 +690,7 @@ export default function ControlPage() {
                       <button
                         type="button"
                         onClick={() => void runAction("stop", recipe)}
-                        disabled={pending !== null || !runningRecipes.has(recipe)}
+                        disabled={pending !== null || (!runningRecipes.has(recipe) && placementByRecipe.get(recipe)?.state !== "ready")}
                         className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
                       >
                         <Square size={12} /> Stop

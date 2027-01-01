@@ -210,8 +210,12 @@ export async function GET(request: Request) {
   const entries = await loadEvalEntries();
   const { groups, names } = mergeEvalGroups(entries);
   const running_recipes = readRunningRecipes(status.state ?? {}, entries);
+  // HL3-5: surface observed placement state (single owner: sparky-mode) so the
+  // control page shows the same recipe/host/instance/state as llama-swap's UI.
+  const placements = (status.state as Record<string, unknown> | undefined)?.placements ?? {};
   return NextResponse.json({
     ...status,
+    placements,
     allowed_recipes: [...ALLOWED_RECIPES, ...names],
     recipe_groups: groups,
     allowed_actions: ALLOWED_ACTIONS,
