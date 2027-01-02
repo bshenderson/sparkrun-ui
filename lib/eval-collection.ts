@@ -177,16 +177,14 @@ export function withMetadata(
   const doc = readYamlDoc(yamlText) ?? {};
   const existing = (doc.metadata ?? {}) as EvalMetadata;
   const merged: Record<string, unknown> = {
-    // Ordered shape: flow first, then provenance, then run history.
+    ...existing,
     flow: patch.flow ?? existing.flow ?? "evaluated",
     provenance: {
       ...(existing.provenance ?? {}),
       ...(patch.provenance ?? {}),
     },
   };
-  if (existing.last_run_success !== undefined)
-    merged.last_run_success =
-      typeof patch.lastRunSuccess === "boolean" ? patch.lastRunSuccess : existing.last_run_success;
+  if (patch.lastRunSuccess !== undefined) merged.last_run_success = patch.lastRunSuccess;
   if (patch.lastRunAt !== undefined || existing.last_run_at !== undefined)
     merged.last_run_at = patch.lastRunAt !== undefined ? patch.lastRunAt : existing.last_run_at;
   if (patch.validatedAt !== undefined || existing.validated_at !== undefined)
