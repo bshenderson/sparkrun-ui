@@ -765,7 +765,7 @@ export default function ControlPage() {
             }
             const groups = new Map<string, EvalEntry[]>();
             for (const entry of evaluated) {
-              const label = evalSurfaceGroupLabel(entry.surface);
+              const label = evalSurfaceGroupLabel(entry.surface, entry.preferred_host);
               const list = groups.get(label) ?? [];
               list.push(entry);
               groups.set(label, list);
@@ -803,7 +803,7 @@ export default function ControlPage() {
                             <button
                               type="button"
                               onClick={() => void runAction("start", entry.name)}
-                              disabled={pending !== null || runningRecipes.size > 0}
+                              disabled={pending !== null || runningRecipes.has(entry.name) || (entry.surface === "tp2" && runningRecipes.size > 0)}
                               className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
                             >
                               <Play size={13} /> Start
@@ -811,7 +811,7 @@ export default function ControlPage() {
                             <button
                               type="button"
                               onClick={() => void runAction("stop", entry.name)}
-                              disabled={pending !== null || runningRecipes.size > 0}
+                              disabled={pending !== null || !runningRecipes.has(entry.name)}
                               className="inline-flex items-center gap-1.5 rounded-md border border-red-300 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
                             >
                               <Square size={12} /> Stop

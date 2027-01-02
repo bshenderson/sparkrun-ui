@@ -166,6 +166,7 @@ export const EvalEntrySchema = z.object({
   surface: z.enum(["tp1", "tp2", "unknown"]),
   min_nodes: z.number().nullable(),
   max_nodes: z.number().nullable(),
+  preferred_host: z.string().nullable().optional(),
   last_run_success: z.boolean().default(false),
   last_run_at: z.string().nullable(),
   validated_at: z.string().nullable(),

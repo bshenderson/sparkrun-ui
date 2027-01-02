@@ -166,6 +166,7 @@ function toEntry(e: EvalRecipeEntry): EvalEntry {
     description: e.description,
     flow: e.flow,
     surface: e.surface,
+    preferred_host: e.preferred_host,
     min_nodes: e.min_nodes,
     max_nodes: e.max_nodes,
     last_run_success: m.last_run_success === true,
