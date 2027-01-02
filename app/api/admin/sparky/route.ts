@@ -269,6 +269,16 @@ export async function POST(request: Request) {
 
   try {
     const plan = planSparkyCommand(body, { evalRecipeNames: names });
+    if (plan.action === "start" || plan.action === "stop") {
+      const trial = evalEntries.find((entry) => entry.name === plan.recipe && entry.flow === "evaluated");
+      if (trial) {
+        const hosts = trial.surface === "tp2" ? "jabber1,jabber2" : trial.preferred_host ?? "jabber2";
+        if (!["jabber1", "jabber2", "jabber1,jabber2"].includes(hosts)) {
+          throw new ControlError("Invalid trial host in the UI recipe", 400, "invalid_request");
+        }
+        plan.args.push("--expect-hosts", hosts);
+      }
+    }
     if (plan.action === "status") {
       const status = await readStatus();
       return NextResponse.json(status);
